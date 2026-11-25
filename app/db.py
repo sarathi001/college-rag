@@ -1,0 +1,312 @@
+"""Database access: connection pool, schema bootstrap, and chunk upserts."""
+from __future__ import annotations
+
+import logging
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterable, Iterator, Sequence
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from app.config import PROJECT_ROOT, get_settings
+
+logger = logging.getLogger(__name__)
+
+_pool: ConnectionPool | None = None
+
+
+def get_pool() -> ConnectionPool:
+    global _pool
+    if _pool is None:
+        settings = get_settings()
+        _pool = ConnectionPool(
+            settings.database_url,
+            min_size=1,
+            max_size=10,
+            kwargs={"row_factory": dict_row},
+            open=True,
+        )
+    return _pool
+
+
+@contextmanager
+def get_conn() -> Iterator[psycopg.Connection]:
+    with get_pool().connection() as conn:
+        # register the pgvector adapter once per connection
+        from pgvector.psycopg import register_vector
+
+        try:
+            register_vector(conn)
+        except Exception:  # extension not present yet on first run
+            pass
+        yield conn
+
+
+def init_schema(schema_path: Path | None = None) -> None:
+    """Apply sql/schema.sql. Idempotent — safe to run on every boot."""
+    path = schema_path or (PROJECT_ROOT / "sql" / "schema.sql")
+    sql = path.read_text(encoding="utf-8")
+    with get_conn() as conn:
+        conn.execute(sql)
+        conn.commit()
+    logger.info("Schema applied from %s", path)
+
+
+# --------------------------------------------------------------------------
+# Colleges
+# --------------------------------------------------------------------------
+def upsert_college(college_id: str, name: str, base_url: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO colleges (id, name, base_url)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (id) DO UPDATE
+                SET name = EXCLUDED.name,
+                    base_url = EXCLUDED.base_url
+            """,
+            (college_id, name, base_url),
+        )
+        conn.commit()
+
+
+def list_colleges() -> list[dict[str, Any]]:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            SELECT c.id, c.name, c.base_url, c.last_refresh_at,
+                   (SELECT count(*) FROM pages p WHERE p.college_id = c.id)  AS page_count,
+                   (SELECT count(*) FROM chunks k WHERE k.college_id = c.id) AS chunk_count
+            FROM colleges c
+            ORDER BY c.name
+            """
+        )
+        return cur.fetchall()
+
+
+def mark_college_refreshed(college_id: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE colleges SET last_refresh_at = now() WHERE id = %s",
+            (college_id,),
+        )
+        conn.commit()
+
+
+# --------------------------------------------------------------------------
+# Pages
+# --------------------------------------------------------------------------
+def get_existing_page_hashes(college_id: str) -> dict[str, str]:
+    """url -> content_hash, for deciding what actually changed this refresh."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            "SELECT url, content_hash FROM pages WHERE college_id = %s",
+            (college_id,),
+        )
+        return {row["url"]: row["content_hash"] for row in cur.fetchall()}
+
+
+def upsert_page(
+    *,
+    college_id: str,
+    url: str,
+    title: str | None,
+    page_type: str,
+    source_kind: str,
+    content_hash: str,
+    char_count: int,
+    changed: bool,
+) -> int:
+    """Insert or update a page row; returns its id."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO pages (college_id, url, title, page_type, source_kind,
+                               content_hash, char_count)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (college_id, url) DO UPDATE
+                SET title           = EXCLUDED.title,
+                    page_type       = EXCLUDED.page_type,
+                    source_kind     = EXCLUDED.source_kind,
+                    content_hash    = EXCLUDED.content_hash,
+                    char_count      = EXCLUDED.char_count,
+                    last_scraped_at = now(),
+                    last_changed_at = CASE WHEN %s THEN now()
+                                           ELSE pages.last_changed_at END
+            RETURNING id
+            """,
+            (college_id, url, title, page_type, source_kind,
+             content_hash, char_count, changed),
+        )
+        page_id = cur.fetchone()["id"]
+        conn.commit()
+        return page_id
+
+
+def delete_pages_not_seen(college_id: str, seen_urls: Sequence[str]) -> int:
+    """Remove pages that disappeared from the site (chunks cascade)."""
+    if not seen_urls:
+        return 0
+    with get_conn() as conn:
+        cur = conn.execute(
+            "DELETE FROM pages WHERE college_id = %s AND url <> ALL(%s)",
+            (college_id, list(seen_urls)),
+        )
+        removed = cur.rowcount or 0
+        conn.commit()
+        return removed
+
+
+# --------------------------------------------------------------------------
+# Chunks
+# --------------------------------------------------------------------------
+def replace_chunks(page_id: int, college_id: str, chunks: Iterable[dict[str, Any]]) -> int:
+    """Atomically swap a page's chunks for freshly embedded ones."""
+    rows = list(chunks)
+    with get_conn() as conn:
+        with conn.transaction():
+            conn.execute("DELETE FROM chunks WHERE page_id = %s", (page_id,))
+            if rows:
+                conn.cursor().executemany(
+                    """
+                    INSERT INTO chunks (page_id, college_id, chunk_index, content,
+                                        source_url, page_title, page_type,
+                                        source_kind, embedding)
+                    VALUES (%(page_id)s, %(college_id)s, %(chunk_index)s, %(content)s,
+                            %(source_url)s, %(page_title)s, %(page_type)s,
+                            %(source_kind)s, %(embedding)s)
+                    """,
+                    [{**r, "page_id": page_id, "college_id": college_id} for r in rows],
+                )
+    return len(rows)
+
+
+# --------------------------------------------------------------------------
+# Chat sessions: conversational memory for carry-forward
+# --------------------------------------------------------------------------
+def ensure_session(session_id: str) -> dict[str, Any]:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO chat_sessions (id) VALUES (%s)
+            ON CONFLICT (id) DO UPDATE SET updated_at = now()
+            RETURNING id, last_college_id
+            """,
+            (session_id,),
+        )
+        row = cur.fetchone()
+        conn.commit()
+        return row
+
+
+def set_session_college(session_id: str, college_id: str | None) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE chat_sessions
+               SET last_college_id = %s, updated_at = now()
+             WHERE id = %s
+            """,
+            (college_id, session_id),
+        )
+        conn.commit()
+
+
+def add_chat_message(
+    session_id: str,
+    *,
+    role: str,
+    content: str,
+    college_id: str | None = None,
+    route: str | None = None,
+) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO chat_messages (session_id, role, content, college_id, route)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (session_id, role, content, college_id, route),
+        )
+        conn.commit()
+
+
+def get_chat_history(session_id: str, limit: int = 12) -> list[dict[str, Any]]:
+    """Most recent turns, oldest first."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            SELECT role, content, college_id, route, created_at
+            FROM (
+                SELECT * FROM chat_messages
+                 WHERE session_id = %s
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT %s
+            ) t
+            ORDER BY created_at ASC, id ASC
+            """,
+            (session_id, limit),
+        )
+        return cur.fetchall()
+
+
+def clear_session(session_id: str) -> None:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM chat_messages WHERE session_id = %s", (session_id,))
+        conn.execute("UPDATE chat_sessions SET last_college_id = NULL,"
+                     " updated_at = now() WHERE id = %s", (session_id,))
+        conn.commit()
+
+
+# --------------------------------------------------------------------------
+# Refresh audit
+# --------------------------------------------------------------------------
+def start_refresh_run(college_id: str) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO refresh_runs (college_id) VALUES (%s) RETURNING id",
+            (college_id,),
+        )
+        run_id = cur.fetchone()["id"]
+        conn.commit()
+        return run_id
+
+
+def finish_refresh_run(
+    run_id: int,
+    *,
+    status: str,
+    pages_seen: int = 0,
+    pages_changed: int = 0,
+    pages_removed: int = 0,
+    chunks_written: int = 0,
+    error: str | None = None,
+) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE refresh_runs
+               SET finished_at = now(), status = %s, pages_seen = %s,
+                   pages_changed = %s, pages_removed = %s,
+                   chunks_written = %s, error = %s
+             WHERE id = %s
+            """,
+            (status, pages_seen, pages_changed, pages_removed,
+             chunks_written, error, run_id),
+        )
+        conn.commit()
+
+
+def latest_refresh(college_id: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            SELECT * FROM refresh_runs
+             WHERE college_id = %s
+             ORDER BY started_at DESC LIMIT 1
+            """,
+            (college_id,),
+        )
+        return cur.fetchone()

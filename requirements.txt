@@ -1,0 +1,31 @@
+# --- Core service ---
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.8.0
+pydantic-settings>=2.4.0
+python-dotenv>=1.0.1
+
+# --- Database (pgvector on Postgres/RDS) ---
+psycopg[binary,pool]>=3.2.0
+pgvector>=0.3.0
+
+# --- Crawling ---
+crawl4ai>=0.4.0
+
+# --- PDF / document parsing ---
+docling>=2.0.0
+pymupdf>=1.24.0
+
+# --- Embeddings + reranking (self-hosted, free) ---
+sentence-transformers>=3.0.0
+FlagEmbedding>=1.3.0
+torch>=2.2.0
+
+# --- Generation (DeepSeek via OpenAI-compatible API) ---
+openai>=1.40.0
+
+# --- Utilities ---
+PyYAML>=6.0.1
+httpx>=0.27.0
+tenacity>=8.5.0
+tiktoken>=0.7.0

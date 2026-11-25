@@ -1,0 +1,165 @@
+"""Command line entry point.
+
+    python -m app.cli init                      # create tables
+    python -m app.cli inspect --college <id>    # dry run: what would be crawled
+    python -m app.cli refresh --college <id>    # crawl + index one college
+    python -m app.cli refresh --all             # every college
+    python -m app.cli ask --college <id> "question"
+    python -m app.cli status
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import sys
+
+from app import db
+from app.colleges import get_college, load_colleges
+from app.ingest.pipeline import refresh_all, refresh_college
+from app.query.pipeline import answer_question
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+
+def cmd_init(_: argparse.Namespace) -> int:
+    db.init_schema()
+    for cfg in load_colleges().values():
+        db.upsert_college(cfg.id, cfg.name, cfg.base_url)
+    print("Schema applied and colleges registered.")
+    return 0
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    """Show what auto-discovery found, without fetching page content."""
+    from app.ingest.crawler import preview_college
+
+    college = get_college(args.college)
+    result = asyncio.run(preview_college(college, limit=args.limit))
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+
+    print(f"\n{college.name}  ({college.base_url})")
+    print(f"  discovery source : {result['discovery_source']}")
+    if result["sitemaps_found"]:
+        for sm in result["sitemaps_found"][:5]:
+            print(f"  sitemap          : {sm}")
+    print(f"  urls discovered  : {result['discovered']}")
+    print(f"  crawlable        : {result['crawlable']}")
+    print(f"  filtered out     : {result['skipped']}")
+    if result["subdomains"]:
+        print(f"  subdomains       : {', '.join(result['subdomains'][:8])}")
+
+    if result["by_page_type"]:
+        print("\n  pages by type:")
+        for ptype, count in result["by_page_type"].items():
+            print(f"    {ptype:<12} {count}")
+
+    print(f"\n  highest-scoring pages (crawled first):")
+    for row in result["top_pages"]:
+        print(f"    {row['score']:>5.1f}  {row['page_type']:<12} {row['url']}")
+
+    if result["discovery_source"] != "sitemap":
+        print("\n  No usable sitemap found, so the crawler will walk links from"
+              "\n  the homepage instead. That works, but is slower and may miss"
+              "\n  pages that are not linked from the nav. If coverage looks"
+              "\n  thin after a refresh, add seed_paths for the missing sections.")
+    print()
+    return 0
+
+
+def cmd_refresh(args: argparse.Namespace) -> int:
+    if args.all:
+        results = asyncio.run(refresh_all(force=args.force))
+    elif args.college:
+        results = [asyncio.run(refresh_college(args.college, force=args.force))]
+    else:
+        print("Specify --college <id> or --all", file=sys.stderr)
+        return 2
+
+    for r in results:
+        d = r.as_dict()
+        print(
+            f"{d['college_id']}: {d['status']} — "
+            f"{d['pages_seen']} seen, {d['pages_changed']} changed, "
+            f"{d['pages_skipped']} unchanged, {d['pages_removed']} removed, "
+            f"{d['chunks_written']} chunks written"
+        )
+        if d.get("discovery"):
+            print(f"  crawl: {d['discovery']}")
+        if d["error"]:
+            print(f"  error: {d['error']}", file=sys.stderr)
+    return 0 if all(r.status == "success" for r in results) else 1
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    result = answer_question(
+        args.question,
+        args.college,
+        include_chunks=args.show_chunks,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2, default=str))
+        return 0
+
+    print(f"\n{result['answer']}\n")
+    if result["citations"]:
+        print("Sources:")
+        for c in result["citations"]:
+            print(f"  [{c['n']}] {c['title']} — {c['url']}")
+    print(f"\n({result['used']} of {result['retrieved']} chunks used, "
+          f"{result['latency_ms']} ms)")
+    return 0
+
+
+def cmd_status(_: argparse.Namespace) -> int:
+    rows = db.list_colleges()
+    if not rows:
+        print("No colleges indexed yet. Run: python -m app.cli refresh --all")
+        return 0
+    for r in rows:
+        last = r["last_refresh_at"] or "never"
+        print(f"{r['id']:<28} {r['page_count']:>5} pages  "
+              f"{r['chunk_count']:>6} chunks  last refresh: {last}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="college-rag")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("init", help="create database tables").set_defaults(func=cmd_init)
+
+    p_inspect = sub.add_parser(
+        "inspect", help="dry run: show what auto-discovery found")
+    p_inspect.add_argument("--college", required=True)
+    p_inspect.add_argument("--limit", type=int, default=40,
+                           help="how many top pages to list")
+    p_inspect.add_argument("--json", action="store_true")
+    p_inspect.set_defaults(func=cmd_inspect)
+
+    p_refresh = sub.add_parser("refresh", help="crawl and re-index")
+    p_refresh.add_argument("--college", help="college id from config/colleges.yaml")
+    p_refresh.add_argument("--all", action="store_true", help="refresh every college")
+    p_refresh.add_argument("--force", action="store_true",
+                           help="re-embed unchanged pages too")
+    p_refresh.set_defaults(func=cmd_refresh)
+
+    p_ask = sub.add_parser("ask", help="ask a question")
+    p_ask.add_argument("question")
+    p_ask.add_argument("--college", required=True)
+    p_ask.add_argument("--show-chunks", action="store_true")
+    p_ask.add_argument("--json", action="store_true")
+    p_ask.set_defaults(func=cmd_ask)
+
+    sub.add_parser("status", help="show index status").set_defaults(func=cmd_status)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

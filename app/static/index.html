@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>College answers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#141B34;
+    --ink-soft:#4A5472;
+    --ink-faint:#7A8299;
+    --page:#EDF1F7;
+    --card:#FFFFFF;
+    --rule:#D9E0EB;
+    --indigo:#2B3A8F;
+    --indigo-ink:#1C2766;
+    --verified:#0F6E56;
+    --verified-bg:#E4F2EC;
+    --warn:#9A4A10;
+    --radius:14px;
+    --maxw:720px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --ink:#E7EAF2; --ink-soft:#A8B0C4; --ink-faint:#7C859C;
+      --page:#0E1220; --card:#181E31; --rule:#2A3348;
+      --indigo:#8E9CE8; --indigo-ink:#C3CBF4;
+      --verified:#6FD3B2; --verified-bg:#14312A; --warn:#E0A36A;
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--page); color:var(--ink);
+    font-family:"IBM Plex Sans",system-ui,sans-serif; font-size:16px;
+    display:flex; flex-direction:column;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---- header ---- */
+  header{
+    border-bottom:1px solid var(--rule); background:var(--card);
+    padding:14px 16px; position:sticky; top:0; z-index:5;
+  }
+  .head-in{
+    max-width:var(--maxw); margin:0 auto;
+    display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;
+  }
+  h1{
+    font-family:"IBM Plex Serif",Georgia,serif;
+    font-size:19px; font-weight:500; margin:0; letter-spacing:-0.01em;
+  }
+  .tagline{font-size:13px; color:var(--ink-faint); margin:0}
+  .scope{
+    margin-left:auto; display:none; align-items:center; gap:8px;
+    background:var(--verified-bg); color:var(--verified);
+    border:1px solid color-mix(in srgb, var(--verified) 30%, transparent);
+    border-radius:999px; padding:5px 6px 5px 12px; font-size:13px;
+    font-weight:500;
+  }
+  .scope.on{display:inline-flex}
+  .scope button{
+    all:unset; cursor:pointer; width:20px; height:20px; border-radius:50%;
+    display:grid; place-items:center; font-size:15px; line-height:1;
+    color:var(--verified);
+  }
+  .scope button:hover{background:color-mix(in srgb, var(--verified) 18%, transparent)}
+  .scope button:focus-visible{outline:2px solid var(--verified); outline-offset:1px}
+
+  /* ---- transcript ---- */
+  main{flex:1; overflow-y:auto; padding:24px 16px 8px}
+  .thread{max-width:var(--maxw); margin:0 auto; display:flex;
+          flex-direction:column; gap:20px}
+
+  .intro{padding:18px 0 4px}
+  .intro h2{
+    font-family:"IBM Plex Serif",Georgia,serif; font-weight:400;
+    font-size:24px; line-height:1.35; margin:0 0 10px; max-width:30ch;
+  }
+  .intro p{color:var(--ink-soft); margin:0 0 20px; font-size:15px; max-width:52ch}
+  .examples{display:flex; flex-direction:column; gap:8px; align-items:flex-start}
+  .examples button{
+    all:unset; cursor:pointer; font-family:inherit; font-size:14.5px;
+    color:var(--ink); background:var(--card); border:1px solid var(--rule);
+    border-radius:999px; padding:9px 15px; max-width:100%;
+  }
+  .examples button:hover{border-color:var(--indigo); color:var(--indigo)}
+  .examples button:focus-visible{outline:2px solid var(--indigo); outline-offset:2px}
+
+  .turn{display:flex; flex-direction:column}
+  .turn.me{align-items:flex-end}
+
+  .bubble-me{
+    background:var(--indigo); color:#fff; border-radius:var(--radius) var(--radius) 4px var(--radius);
+    padding:11px 15px; max-width:min(88%,46ch); font-size:15.5px; line-height:1.5;
+  }
+  @media (prefers-color-scheme: dark){ .bubble-me{color:#0E1220} }
+
+  .answer{
+    background:var(--card); border:1px solid var(--rule);
+    border-radius:4px var(--radius) var(--radius) var(--radius);
+    padding:16px 18px; max-width:100%;
+    font-family:"IBM Plex Serif",Georgia,serif; font-size:16.5px; line-height:1.68;
+  }
+  .answer p{margin:0 0 .75em}
+  .answer p:last-child{margin-bottom:0}
+  .answer ul,.answer ol{margin:.5em 0 .75em; padding-left:1.3em}
+  .answer li{margin:.3em 0}
+  .answer strong{font-weight:600; color:var(--ink)}
+  .answer code{
+    font-family:ui-monospace,monospace; font-size:.88em;
+    background:var(--page); padding:1px 5px; border-radius:4px;
+  }
+
+  /* citation marker inside prose */
+  .cite{
+    display:inline-block; font-family:"IBM Plex Sans",sans-serif;
+    font-size:11.5px; font-weight:600; line-height:1;
+    color:var(--verified); background:var(--verified-bg);
+    border-radius:4px; padding:2px 5px; margin:0 0 0 2px;
+    text-decoration:none; vertical-align:1px;
+  }
+  .cite:hover{text-decoration:underline}
+  .cite:focus-visible{outline:2px solid var(--verified); outline-offset:1px}
+
+  /* ---- the sources block: the thing that makes this trustworthy ---- */
+  .sources{margin-top:16px; border-top:1px solid var(--rule); padding-top:12px}
+  .sources-head{
+    font-family:"IBM Plex Sans",sans-serif; font-size:12px; font-weight:600;
+    color:var(--verified); margin-bottom:8px; display:flex; align-items:center; gap:6px;
+  }
+  .sources-head svg{flex:none}
+  .source{
+    display:flex; gap:10px; align-items:baseline; text-decoration:none;
+    color:var(--ink); padding:7px 8px; margin:0 -8px; border-radius:8px;
+    font-family:"IBM Plex Sans",sans-serif; font-size:13.5px; line-height:1.45;
+  }
+  .source:hover{background:var(--page)}
+  .source:focus-visible{outline:2px solid var(--verified); outline-offset:-2px}
+  .source-n{
+    flex:none; min-width:19px; height:19px; border-radius:5px; display:grid;
+    place-items:center; padding:0 5px; background:var(--verified-bg);
+    color:var(--verified); font-size:11.5px; font-weight:600;
+  }
+  .source-t{font-weight:500}
+  .source-u{color:var(--ink-faint); font-size:12.5px; word-break:break-all}
+  .kind{
+    font-size:10.5px; font-weight:600; color:var(--ink-faint);
+    border:1px solid var(--rule); border-radius:3px; padding:1px 4px;
+    margin-left:6px; text-transform:uppercase;
+  }
+
+  /* clarification choices */
+  .choices{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+  .choices button{
+    all:unset; cursor:pointer; font-family:"IBM Plex Sans",sans-serif;
+    font-size:14px; font-weight:500; color:var(--indigo);
+    border:1px solid var(--indigo); border-radius:999px; padding:8px 14px;
+  }
+  .choices button:hover{background:var(--indigo); color:var(--card)}
+  .choices button:focus-visible{outline:2px solid var(--indigo); outline-offset:2px}
+
+  .meta{
+    font-size:12px; color:var(--ink-faint); margin-top:7px;
+    font-family:"IBM Plex Sans",sans-serif;
+  }
+  .trouble{
+    border:1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+    background:color-mix(in srgb, var(--warn) 8%, transparent);
+    color:var(--warn); border-radius:10px; padding:12px 14px; font-size:14.5px;
+  }
+
+  /* typing indicator */
+  .thinking{display:flex; gap:5px; padding:18px}
+  .thinking i{
+    width:6px; height:6px; border-radius:50%; background:var(--ink-faint);
+    animation:pulse 1.3s ease-in-out infinite;
+  }
+  .thinking i:nth-child(2){animation-delay:.18s}
+  .thinking i:nth-child(3){animation-delay:.36s}
+  @keyframes pulse{0%,60%,100%{opacity:.25} 30%{opacity:.9}}
+
+  @media (prefers-reduced-motion: no-preference){
+    .turn{animation:rise .22s ease-out}
+    @keyframes rise{from{opacity:0; transform:translateY(5px)} to{opacity:1; transform:none}}
+  }
+
+  /* ---- composer ---- */
+  footer{
+    border-top:1px solid var(--rule); background:var(--card);
+    padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  form{
+    max-width:var(--maxw); margin:0 auto; display:flex; gap:10px;
+    align-items:flex-end;
+  }
+  textarea{
+    flex:1; resize:none; font-family:inherit; font-size:16px; line-height:1.5;
+    color:var(--ink); background:var(--page); border:1px solid var(--rule);
+    border-radius:12px; padding:11px 14px; max-height:140px;
+  }
+  textarea:focus{outline:2px solid var(--indigo); outline-offset:-1px; border-color:transparent}
+  textarea::placeholder{color:var(--ink-faint)}
+  .send{
+    all:unset; cursor:pointer; flex:none; background:var(--indigo); color:#fff;
+    font-family:inherit; font-size:14.5px; font-weight:500;
+    padding:12px 18px; border-radius:12px;
+  }
+  @media (prefers-color-scheme: dark){ .send{color:#0E1220} }
+  .send[disabled]{opacity:.45; cursor:default}
+  .send:focus-visible{outline:2px solid var(--ink); outline-offset:2px}
+
+  @media (max-width:600px){
+    .intro h2{font-size:21px}
+    .answer{font-size:16px; padding:14px 15px}
+    .head-in{gap:8px}
+    .scope{margin-left:0; width:auto}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="head-in">
+    <h1>College answers</h1>
+    <p class="tagline">From each college's official website</p>
+    <span class="scope" id="scope">
+      <span id="scopeName"></span>
+      <button type="button" id="scopeClear" aria-label="Stop asking about this college">&times;</button>
+    </span>
+  </div>
+</header>
+
+<main id="main">
+  <div class="thread" id="thread">
+    <div class="intro" id="intro">
+      <h2>Ask about a college, or about courses and careers in general.</h2>
+      <p>College questions are answered only from that college's official site, with
+         the source shown next to every answer. Anything else gets a plain answer.</p>
+      <div class="examples" id="examples"></div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Ask a question…"
+              autocomplete="off" aria-label="Your question"></textarea>
+    <button class="send" id="send" type="submit">Ask</button>
+  </form>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  var thread  = document.getElementById("thread");
+  var main    = document.getElementById("main");
+  var intro   = document.getElementById("intro");
+  var form    = document.getElementById("form");
+  var input   = document.getElementById("input");
+  var send    = document.getElementById("send");
+  var scope   = document.getElementById("scope");
+  var scopeNm = document.getElementById("scopeName");
+  var busy    = false;
+  var sessionId = null;
+
+  try { sessionId = localStorage.getItem("college-chat-session"); } catch(e){}
+
+  function saveSession(id){
+    sessionId = id;
+    try { localStorage.setItem("college-chat-session", id); } catch(e){}
+  }
+
+  var EXAMPLES = [
+    "What is the last date to apply?",
+    "Hostel and tuition fees",
+    "What was the average placement package?",
+    "Is CSE better than ECE?"
+  ];
+  var ex = document.getElementById("examples");
+  EXAMPLES.forEach(function(text){
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.addEventListener("click", function(){ input.value = text; submit(); });
+    ex.appendChild(b);
+  });
+
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  }
+
+  // Minimal markdown. Input is escaped FIRST, so model output can never
+  // inject markup.
+  function render(md, citations){
+    var safe = esc(md);
+    var byNum = {};
+    (citations || []).forEach(function(c){ byNum[String(c.n)] = c.url; });
+
+    safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+               .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+               .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+    // [1] and [1][2] become links to the matching source
+    safe = safe.replace(/\[(\d+)\]/g, function(whole, n){
+      var url = byNum[n];
+      if(!url) return whole;
+      return '<a class="cite" href="' + esc(url) + '" target="_blank" ' +
+             'rel="noopener noreferrer" title="Open source ' + esc(n) + '">' + esc(n) + "</a>";
+    });
+
+    var html = "", list = null;
+    safe.split(/\n/).forEach(function(line){
+      var t = line.trim();
+      if(!t){ if(list){ html += "</" + list + ">"; list = null; } return; }
+      var ol = t.match(/^(\d+)[.)]\s+(.*)$/);
+      var ul = t.match(/^[-*•]\s+(.*)$/);
+      if(ul){
+        if(list !== "ul"){ if(list) html += "</" + list + ">"; html += "<ul>"; list = "ul"; }
+        html += "<li>" + ul[1] + "</li>";
+      } else if(ol){
+        if(list !== "ol"){ if(list) html += "</" + list + ">"; html += "<ol>"; list = "ol"; }
+        html += "<li>" + ol[2] + "</li>";
+      } else {
+        if(list){ html += "</" + list + ">"; list = null; }
+        html += "<p>" + t + "</p>";
+      }
+    });
+    if(list) html += "</" + list + ">";
+    return html;
+  }
+
+  function host(url){
+    try { return new URL(url).hostname.replace(/^www\./,""); }
+    catch(e){ return url; }
+  }
+
+  function scrollDown(){ main.scrollTop = main.scrollHeight; }
+
+  function addTurn(cls){
+    if(intro){ intro.remove(); intro = null; }
+    var d = document.createElement("div");
+    d.className = "turn " + cls;
+    thread.appendChild(d);
+    return d;
+  }
+
+  function addMine(text){
+    var t = addTurn("me");
+    var b = document.createElement("div");
+    b.className = "bubble-me";
+    b.textContent = text;
+    t.appendChild(b);
+    scrollDown();
+  }
+
+  var SHIELD = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3z"/>' +
+    '<path d="M9 12l2 2 4-4"/></svg>';
+
+  function addAnswer(data){
+    var t = addTurn("them");
+    var card = document.createElement("div");
+    card.className = "answer";
+    card.innerHTML = render(data.answer || "", data.citations);
+
+    // Several retrieved chunks often come from the SAME page. Listing that
+    // page once, with all the numbers that point at it, is the honest view.
+    var cites = data.citations || [];
+    var pages = [], byUrl = {};
+    cites.forEach(function(c){
+      var k = c.url;
+      if(!byUrl[k]){
+        byUrl[k] = {url:c.url, title:c.title, kind:c.source_kind, ns:[]};
+        pages.push(byUrl[k]);
+      }
+      byUrl[k].ns.push(c.n);
+    });
+
+    if(pages.length){
+      var box = document.createElement("div");
+      box.className = "sources";
+      var h = document.createElement("div");
+      h.className = "sources-head";
+      h.innerHTML = SHIELD + "<span>" +
+        (pages.length === 1 ? "Source" : pages.length + " sources") +
+        " on the official site</span>";
+      box.appendChild(h);
+
+      pages.forEach(function(p){
+        var a = document.createElement("a");
+        a.className = "source";
+        a.href = p.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        var kind = p.kind === "pdf" ? '<span class="kind">pdf</span>' : "";
+        a.innerHTML = '<span class="source-n">' + esc(p.ns.join(",")) + "</span>" +
+          '<span><span class="source-t">' + esc(p.title || "Official page") +
+          "</span>" + kind + '<br><span class="source-u">' + esc(host(p.url)) +
+          "</span></span>";
+        box.appendChild(a);
+      });
+      card.appendChild(box);
+    }
+
+    if(data.options && data.options.length){
+      var ch = document.createElement("div");
+      ch.className = "choices";
+      data.options.forEach(function(o){
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = o.label;
+        b.addEventListener("click", function(){
+          ch.remove();
+          addMine(o.label);
+          ask(input.dataset.pending || o.label, o.college_id);
+        });
+        ch.appendChild(b);
+      });
+      card.appendChild(ch);
+    }
+
+    t.appendChild(card);
+
+    if(data.note){
+      var m = document.createElement("div");
+      m.className = "meta";
+      m.textContent = data.note;
+      t.appendChild(m);
+    }
+    scrollDown();
+  }
+
+  function addTrouble(msg){
+    var t = addTurn("them");
+    var d = document.createElement("div");
+    d.className = "trouble";
+    d.textContent = msg;
+    t.appendChild(d);
+    scrollDown();
+  }
+
+  function thinking(on){
+    var old = document.getElementById("thinking");
+    if(old) old.remove();
+    if(!on) return;
+    var t = document.createElement("div");
+    t.id = "thinking";
+    t.className = "turn them";
+    t.innerHTML = '<div class="answer thinking" aria-label="Thinking">' +
+                  "<i></i><i></i><i></i></div>";
+    thread.appendChild(t);
+    scrollDown();
+  }
+
+  function setScope(name){
+    if(name){ scopeNm.textContent = name; scope.classList.add("on"); }
+    else { scope.classList.remove("on"); }
+  }
+
+  document.getElementById("scopeClear").addEventListener("click", function(){
+    setScope(null);
+    if(!sessionId) return;
+    fetch("/chat/reset?session_id=" + encodeURIComponent(sessionId), {method:"POST"})
+      .catch(function(){});
+  });
+
+  function lock(on){
+    busy = on;
+    send.disabled = on;
+    send.textContent = on ? "…" : "Ask";
+  }
+
+  function ask(message, collegeId){
+    lock(true);
+    thinking(true);
+    var body = {message: message};
+    if(sessionId) body.session_id = sessionId;
+    if(collegeId) body.college_id = collegeId;
+
+    fetch("/chat", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)
+    })
+    .then(function(r){
+      return r.json().then(function(j){
+        if(!r.ok) throw new Error(j.detail || ("Request failed (" + r.status + ")"));
+        return j;
+      });
+    })
+    .then(function(data){
+      thinking(false);
+      if(data.session_id) saveSession(data.session_id);
+      input.dataset.pending = data.needs_input ? message : "";
+      setScope(data.session_college_name || data.college_name);
+      addAnswer(data);
+    })
+    .catch(function(err){
+      thinking(false);
+      addTrouble(String(err.message || err).indexOf("Failed to fetch") >= 0
+        ? "Couldn't reach the server. Check that the app is running, then try again."
+        : "Something went wrong: " + (err.message || err));
+    })
+    .finally(function(){ lock(false); input.focus(); });
+  }
+
+  function submit(){
+    var text = input.value.trim();
+    if(!text || busy) return;
+    input.value = "";
+    input.style.height = "auto";
+    addMine(text);
+    ask(text, null);
+  }
+
+  form.addEventListener("submit", function(e){ e.preventDefault(); submit(); });
+
+  input.addEventListener("keydown", function(e){
+    if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); submit(); }
+  });
+  input.addEventListener("input", function(){
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 140) + "px";
+  });
+
+  input.focus();
+})();
+</script>
+</body>
+</html>

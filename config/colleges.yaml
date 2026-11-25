@@ -1,0 +1,38 @@
+# Adding a college needs three lines: an id, a name, and the root URL.
+#
+# The crawler discovers the rest itself: it reads robots.txt, expands the
+# site's sitemap into a full page inventory, scores every URL, crawls the
+# most promising first, and then decides page by page whether the CONTENT
+# is something a student would ask about.
+#
+# Preview what it found before spending time on a real crawl:
+#   python -m app.cli inspect --college <id>
+#
+# Then index it:
+#   python -m app.cli refresh --college <id>
+#
+# ---------------------------------------------------------------------------
+# Optional overrides, for the occasional site that needs a nudge. Leave them
+# out unless `inspect` shows a problem.
+#
+#   seed_paths       : extra entry points, for pages not in the sitemap and not
+#                      linked from the homepage.
+#   include_patterns : if set, ONLY urls containing one of these are crawled.
+#                      A blunt instrument. Use it to scope a crawl down to one
+#                      section, not as the normal way to run.
+#   exclude_patterns : url substrings to skip, on top of the built-in noise
+#                      rules. Useful for one site's unusually large archive.
+# ---------------------------------------------------------------------------
+
+colleges:
+  - id: pes
+    name: PES University
+    base_url: https://pes.edu/
+
+  # - id: cbit-hyderabad
+  #   name: Chaitanya Bharathi Institute of Technology
+  #   base_url: https://www.cbit.ac.in/
+  #
+  # - id: vnr-vjiet
+  #   name: VNR Vignana Jyothi Institute of Engineering and Technology
+  #   base_url: https://vnrvjiet.ac.in/
