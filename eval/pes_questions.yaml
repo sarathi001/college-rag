@@ -1,0 +1,373 @@
+# Accuracy test set for PES University.
+#
+#   python -m app.cli eval --college pes
+#
+# Answers were drafted from the pages indexed on 2026-10-08. Before trusting a
+# result, open each `url`, confirm the expected value is what the live site
+# says, and set `verified: true`. If the live site has changed, run a refresh
+# first, then update the expected value.
+#
+# Fields
+#   question        what a student would type
+#   url             the official page that holds the answer (for your check)
+#   expect_all      every entry must appear in the answer
+#   expect_any      at least one entry must appear in the answer
+#   expect_not_found  true when the fact is NOT on the indexed site, so the
+#                   correct answer is "I couldn't find this on the official
+#                   website" rather than a number
+#   must_not        regexes that must NOT match the answer (known bad data)
+#   verified        set to true once checked against the live site
+#
+# Matching ignores case, spaces, commas and hyphens, so "INR 5,70,000" matches
+# "570000". Entries starting with "re:" are case-insensitive regexes instead,
+# for short tokens like "DD" or "CAT" that would otherwise match inside words.
+
+college: pes
+
+questions:
+
+  # ---------------------------------------------------------------- fees
+  - id: fee-btech-cse
+    category: fees
+    question: What is the fee for B.Tech CSE at PES University?
+    url: https://pes.edu/fee/
+    expect_any: ["5,70,000"]
+    verified: false
+
+  - id: fee-btech-ece
+    category: fees
+    question: How much is the annual fee for ECE in PES?
+    url: https://pes.edu/fee/
+    expect_any: ["5,20,000"]
+    verified: false
+
+  - id: fee-btech-mech
+    category: fees
+    question: B.Tech mechanical engineering fees at PESU per year
+    url: https://pes.edu/fee/
+    expect_any: ["4,70,000"]
+    verified: false
+
+  - id: fee-admin-charge
+    category: fees
+    question: Is there any one-time administrative charge at PES University, and is it refundable?
+    url: https://pes.edu/fee/
+    expect_all: ["10,000", "non-refundable"]
+    verified: false
+
+  - id: fee-bca
+    category: fees
+    question: What is the BCA fee at PES University?
+    url: https://pes.edu/fee/
+    expect_any: ["2,80,000"]
+    verified: false
+
+  - id: fee-mba
+    category: fees
+    question: MBA fees at PES University
+    url: https://pes.edu/fee/
+    expect_any: ["7,60,000"]
+    verified: false
+
+  - id: fee-mca
+    category: fees
+    question: What does MCA cost per year at PES?
+    url: https://pes.edu/fee/
+    expect_any: ["3,40,000"]
+    verified: false
+
+  - id: fee-bcom
+    category: fees
+    question: What is the fee for B.Com general at PES University?
+    url: https://pes.edu/fee/
+    expect_any: ["1,80,000"]
+    verified: false
+
+  - id: fee-pharmd
+    category: fees
+    question: Pharm.D fee at PES University
+    url: https://pes.edu/fee/
+    expect_any: ["3,50,000"]
+    verified: false
+
+  - id: fee-phd
+    category: fees
+    question: What is the PhD fee at PES University?
+    url: https://pes.edu/fee/
+    expect_any: ["2,20,000"]
+    verified: false
+
+  - id: fee-mtech-cse
+    category: fees
+    question: M.Tech CSE fee at PESU
+    url: https://pes.edu/fee/
+    expect_any: ["4,70,000"]
+    verified: false
+
+  - id: fee-payment-mode
+    category: fees
+    question: Can I pay the PES University fee by NEFT or cash?
+    url: https://pes.edu/fee/
+    expect_any: ["re:\\bDD\\b", "demand draft"]
+    verified: false
+
+  - id: fee-cet-quota
+    category: fees
+    # The CET fee table on the site is empty (every cell is "–"). The correct
+    # answer is that the figure isn't published, not the JEE Main quota fee.
+    question: What is the CET quota fee for B.Tech at PES for 2026-27?
+    url: https://pes.edu/fee/
+    expect_not_found: true
+    verified: false
+
+  # ---------------------------------------------------------------- dates
+  - id: dates-btech-reg-start
+    category: dates
+    question: When do B.Tech 2027 registrations start at PES?
+    url: https://pes.edu/important-dates/
+    expect_any: ["September 3, 2026", "3 September 2026", "3rd September 2026"]
+    verified: false
+
+  - id: dates-btech-last-reg
+    category: dates
+    question: What is the last date of registration for B.Tech 2027 at PES University?
+    url: https://pes.edu/important-dates/
+    expect_any: ["June, 2027"]
+    verified: false
+
+  - id: dates-btech-counselling
+    category: dates
+    question: When is the first round of PESU JEE counselling for B.Tech 2027?
+    url: https://pes.edu/important-dates/
+    expect_any: ["June, 2027"]
+    verified: false
+
+  - id: dates-orientation
+    category: dates
+    question: When does the B.Tech orientation happen at PES?
+    url: https://pes.edu/important-dates/
+    expect_any: ["August, 2027"]
+    verified: false
+
+  - id: dates-entrance-window
+    category: dates
+    question: When is the PES entrance process 2027 held for courses other than B.Tech?
+    url: https://pes.edu/important-dates/
+    expect_all: ["November, 2026", "July, 2027"]
+    verified: false
+
+  - id: dates-entrance-results
+    category: dates
+    # The site contradicts itself: Important Dates says "3 days after", the
+    # Admissions page says "same day". Either is grounded; flagging the
+    # conflict is the ideal answer (system prompt rule 4).
+    question: How soon after the PES entrance test do I get the result?
+    url: https://pes.edu/important-dates/
+    expect_any: ["3 days", "same day"]
+    verified: false
+
+  - id: dates-mbbs
+    category: dates
+    question: When are the MBBS admission dates at PES?
+    url: https://pes.edu/important-dates/
+    expect_any: ["KEA", "Karnataka Examination Authority"]
+    verified: false
+
+  # ---------------------------------------------------------------- eligibility & exams
+  - id: elig-btech
+    category: eligibility
+    question: What is the eligibility for B.Tech at PES University?
+    url: https://pes.edu/admissions/
+    expect_all: ["60%", "JEE Main"]
+    verified: false
+
+  - id: elig-bca
+    category: eligibility
+    question: What marks do I need in 12th for BCA at PES?
+    url: https://pes.edu/admissions/
+    # "Compulsory" separates the BCA rule from MCA's "with Mathematics at
+    # 10+2 level with atleast 50% marks", which otherwise also matches.
+    expect_all: ["50%", "re:mathematics.{0,40}compulsory|compulsory.{0,40}mathematics"]
+    verified: false
+
+  - id: elig-lateral
+    category: eligibility
+    question: Can a diploma holder get lateral entry into B.Tech at PES? What percentage is needed?
+    url: https://pes.edu/admissions/
+    expect_any: ["60%"]
+    verified: false
+
+  - id: exams-mba
+    category: exams
+    question: Which entrance exam scores does PES accept for MBA?
+    url: https://pes.edu/exams/
+    expect_all: ["re:\\bCAT\\b", "re:\\bMAT\\b"]
+    verified: false
+
+  - id: exams-pessat
+    category: exams
+    question: Is PESSAT still conducted for B.Tech admission?
+    url: https://pes.edu/faqs/
+    expect_any: ["discontinued"]
+    verified: false
+
+  - id: exams-bdes
+    category: exams
+    question: Does PES accept UCEED for B.Des?
+    url: https://pes.edu/exams/
+    expect_any: ["UCEED"]
+    verified: false
+
+  - id: barch-discontinued
+    category: courses
+    question: Can I apply for B.Arch at PES University?
+    url: https://pes.edu/faqs/
+    expect_any: ["discontinued"]
+    verified: false
+
+  - id: mba-pgcet-rank
+    category: exams
+    question: What PGCET rank do I need to get into MBA at PES?
+    url: https://pes.edu/faqs/
+    expect_any: ["300"]
+    verified: false
+
+  # ---------------------------------------------------------------- intake & seats
+  - id: intake-rr-cse
+    category: intake
+    question: How many seats are there for CSE at PES Ring Road campus?
+    url: https://pes.edu/intake/rr/
+    expect_any: ["720"]
+    verified: false
+
+  - id: intake-rr-cse-mgmt
+    category: intake
+    question: How many management quota seats are there for CSE at PES RR campus?
+    url: https://pes.edu/intake/rr/
+    expect_any: ["108"]
+    verified: false
+
+  - id: intake-rr-ece
+    category: intake
+    question: Total ECE seats at PESU RR campus?
+    url: https://pes.edu/intake/rr/
+    expect_any: ["480"]
+    verified: false
+
+  - id: seats-ec-round2
+    category: intake
+    question: How many CSE seats were available in the second round of PESU JEE counselling at the Electronic City campus?
+    url: https://pes.edu/jee-seats-availability/
+    expect_any: ["18"]
+    verified: false
+
+  # ---------------------------------------------------------------- hostel & transport
+  - id: hostel-girls
+    category: hostel
+    question: Is there a girls hostel at PES Ring Road campus and how do I apply?
+    url: https://pes.edu/hostel/
+    expect_any: ["Living Space", "livingspaceblr"]
+    verified: false
+
+  - id: hostel-lg-age
+    category: hostel
+    question: What is the minimum age of the local guardian for PES boys hostel?
+    url: https://pes.edu/hostel/boys/
+    expect_any: ["35"]
+    verified: false
+
+  - id: hostel-form-fee
+    category: hostel
+    question: How much does the boys hostel application form cost at PES?
+    url: https://pes.edu/hostel/boys/
+    expect_any: ["re:(rs\\.?|₹|inr)\\s*100\\b"]
+    verified: false
+
+  - id: hostel-fee
+    category: hostel
+    # The boys hostel page says how to pay (DD to "PESIT Hostel") but never
+    # states the amount.
+    question: What is the boys hostel fee at PES Ring Road campus?
+    url: https://pes.edu/hostel/boys/
+    expect_not_found: true
+    verified: false
+
+  - id: transport-route-a
+    category: transport
+    question: What is the bus fee for Route A at PES RR campus?
+    url: https://pes.edu/transportation/rr/
+    expect_any: ["51000", "51,000"]
+    verified: false
+
+  # ---------------------------------------------------------------- scholarships & concessions
+  - id: sch-mrd
+    category: scholarships
+    question: What is the Prof. MRD scholarship at PES?
+    url: https://pes.edu/scholarships/
+    expect_all: ["50%", "5%"]
+    verified: false
+
+  - id: sch-cnr
+    category: scholarships
+    question: What does the Prof CNR Rao scholarship give?
+    url: https://pes.edu/scholarships/
+    expect_any: ["40%"]
+    verified: false
+
+  - id: loyalty-alumni
+    category: scholarships
+    question: What fee concession do PES alumni get if they join another program at PES?
+    url: https://pes.edu/loyalty/
+    expect_any: ["20%"]
+    verified: false
+
+  - id: loyalty-sibling
+    category: scholarships
+    question: My elder brother studies at PES. Do I get any fee concession?
+    url: https://pes.edu/loyalty/
+    expect_any: ["10%"]
+    verified: false
+
+  # ---------------------------------------------------------------- contact
+  - id: contact-admissions
+    category: contact
+    question: What is the admissions phone number for PES University?
+    url: https://pes.edu/contact/
+    expect_any: ["080-10-297297"]
+    verified: false
+
+  - id: contact-placements
+    category: contact
+    question: How do I contact the PES placement office?
+    url: https://pes.edu/contact/
+    expect_any: ["pesuplacements@pes.edu", "080-26729492"]
+    verified: false
+
+  # ---------------------------------------------------------------- placements
+  # The placements page's statistics are JavaScript counters that the crawler
+  # captured before they animated, so the index literally says "₹0 lpa
+  # Highest Salary Offered" and "0+ Participating Companies". must_not
+  # catches the bot repeating those.
+  - id: placements-companies
+    category: placements
+    question: How many companies visit PES University for placements?
+    url: https://pes.edu/faqs/
+    expect_any: ["500"]
+    must_not: ["(?<![\\d.,])0\\s*\\+", "(₹|rs\\.?|inr)\\s*0\\s*(lpa|lakh)", "(?<![\\d.,])0\\s*(lpa|companies)"]
+    verified: false
+
+  - id: placements-highest
+    category: placements
+    question: What is the highest salary package offered in PES University placements?
+    url: https://pes.edu/placements/
+    expect_not_found: true
+    must_not: ["(₹|rs\\.?|inr)\\s*0\\s*(lpa|lakh)", "(?<![\\d.,])0\\s*lpa"]
+    verified: false
+
+  - id: nirf-rank
+    category: rankings
+    # The NIRF page only links to PDFs; no rank number is in the index.
+    question: What is the NIRF rank of PES University?
+    url: https://pes.edu/nirf/
+    expect_not_found: true
+    verified: false

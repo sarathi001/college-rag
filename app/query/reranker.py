@@ -34,13 +34,15 @@ def rerank(
     chunks: list[RetrievedChunk],
     *,
     top_n: int | None = None,
+    force: bool = False,
 ) -> list[RetrievedChunk]:
+    """`force` reranks even when ENABLE_RERANK is off, so eval can compare."""
     settings = get_settings()
     top_n = top_n or settings.rerank_top_n
 
     if not chunks:
         return []
-    if not settings.enable_rerank:
+    if not settings.enable_rerank and not force:
         return chunks[:top_n]
 
     try:

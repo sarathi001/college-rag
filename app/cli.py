@@ -6,6 +6,7 @@
     python -m app.cli refresh --all             # every college
     python -m app.cli ask --college <id> "question"
     python -m app.cli status
+    python -m app.cli eval --college <id>       # accuracy test, eval/<id>_questions.yaml
 """
 from __future__ import annotations
 
@@ -127,6 +128,22 @@ def cmd_status(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from app.eval import MODES, print_report, run_eval
+
+    modes = MODES if args.mode == "both" else (args.mode,)
+    report = run_eval(
+        args.college,
+        questions_path=Path(args.file) if args.file else None,
+        modes=modes,
+        retrieval_only=args.retrieval_only,
+    )
+    print_report(report)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="college-rag")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -156,6 +173,15 @@ def main() -> int:
     p_ask.set_defaults(func=cmd_ask)
 
     sub.add_parser("status", help="show index status").set_defaults(func=cmd_status)
+
+    p_eval = sub.add_parser("eval", help="measure answer accuracy on a question set")
+    p_eval.add_argument("--college", required=True)
+    p_eval.add_argument("--file", help="question set (default: eval/<college>_questions.yaml)")
+    p_eval.add_argument("--mode", choices=["both", "rerank", "plain"], default="both",
+                        help="compare with and without the reranker (default: both)")
+    p_eval.add_argument("--retrieval-only", action="store_true",
+                        help="skip generation: free, no API calls")
+    p_eval.set_defaults(func=cmd_eval)
 
     args = parser.parse_args()
     return args.func(args)
