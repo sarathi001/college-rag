@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS pages (
     UNIQUE (college_id, url)
 );
 
+-- For PDFs: hash of the downloaded file. A refresh compares it BEFORE parsing,
+-- so an unchanged PDF costs a download and nothing else.
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS source_hash TEXT;
+
 CREATE INDEX IF NOT EXISTS pages_college_idx ON pages (college_id);
 CREATE INDEX IF NOT EXISTS pages_type_idx    ON pages (college_id, page_type);
 

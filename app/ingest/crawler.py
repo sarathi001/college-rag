@@ -18,10 +18,12 @@ Everything runs on your own infrastructure; no page content leaves the host.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
-from urllib.parse import urldefrag, urljoin, urlparse
+from datetime import date
+from urllib.parse import unquote, urldefrag, urljoin, urlparse
 
 import httpx
 
@@ -34,7 +36,7 @@ from app.ingest.discovery import (
     root_domain_of,
     same_institution,
 )
-from app.ingest.parser import parse_pdf_bytes
+from app.ingest.parser import PdfText, ocr_pdf, read_pdf
 from app.ingest.relevance import classify, is_hard_blocked, score_url
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,36 @@ PDF_RE = re.compile(r"\.pdf(\?|$)", re.IGNORECASE)
 
 USER_AGENT = ("Mozilla/5.0 (compatible; CollegeInfoBot/1.0; "
               "+https://heydu.biz/bot)")
+
+# Site chrome repeated on every page. Indexed, it made up about a quarter of
+# all chunks and crowded real content out of search results.
+#
+# <header> and <aside> are deliberately NOT excluded. Many Indian college
+# sites put an "Admissions open, last date ..." ticker in the header and a
+# notice board in a sidebar: the deadlines this product exists for. The
+# narrower list was chosen on one site (PES) and needs checking on others
+# before widening it.
+EXCLUDED_TAGS = ["nav", "footer"]
+EXCLUDED_SELECTOR = ("[class*='mobile-menu'],[id*='mobile-menu'],"
+                     "[class*='mobile-header']")
+
+# Animated stat counters ("₹68 lpa Highest Salary") render as 0 and count up
+# once scrolled into view, so a crawl saw "₹0 lpa". The final value is
+# already in a data attribute; copy it into the text before extraction.
+# Only touches elements whose text is empty or purely numeric.
+COUNTER_JS = """
+document.querySelectorAll(
+  '[data-counter-end],[data-count],[data-to],[data-target],[data-number]'
+).forEach(function (el) {
+  var v = el.getAttribute('data-counter-end') || el.getAttribute('data-count') ||
+          el.getAttribute('data-to') || el.getAttribute('data-target') ||
+          el.getAttribute('data-number');
+  if (v !== null && /^\\s*[\\d.,]+\\s*$/.test(v) &&
+      /^\\s*[\\d.,]*\\s*$/.test(el.textContent)) {
+    el.textContent = v.trim();
+  }
+});
+"""
 
 
 @dataclass
@@ -53,6 +85,10 @@ class CrawledPage:
     source_kind: str      # "html" | "pdf"
     page_type: str
     score: float = 0.0
+    # PDFs only: hash of the downloaded file. When it matches the last refresh
+    # the PDF is not parsed again and `unchanged` is set, with empty text.
+    source_hash: str | None = None
+    unchanged: bool = False
 
 
 @dataclass
@@ -64,13 +100,50 @@ class CrawlStats:
     dropped_content: int = 0
     failed: int = 0
     pdfs: int = 0
+    pdfs_unchanged: int = 0
+    pdfs_stale: int = 0
+    pdfs_over_budget: int = 0
+    pdfs_ocr: int = 0
     source: str = "none"
 
     def summary(self) -> str:
         return (f"discovered={self.discovered} considered={self.considered} "
                 f"fetched={self.fetched} kept={self.kept} "
                 f"dropped={self.dropped_content} failed={self.failed} "
-                f"pdfs={self.pdfs} via={self.source}")
+                f"pdfs={self.pdfs} (unchanged={self.pdfs_unchanged} "
+                f"stale={self.pdfs_stale} over_budget={self.pdfs_over_budget} "
+                f"ocr={self.pdfs_ocr}) via={self.source}")
+
+
+# A 4-digit year in a PDF's URL or title, e.g. "AICTE EOA - 1999-20.pdf" or
+# "B.Tech-Fee-due-2025-26.pdf".
+_YEAR_RE = re.compile(r"(?<!\d)(19[89]\d|20[0-4]\d)(?!\d)")
+
+
+def _is_stale(url: str, title: str | None, max_age_years: int) -> bool:
+    """True when the newest year a PDF names is older than max_age_years.
+
+    Old circulars and approval letters are not harmless clutter: they are how
+    a student gets told last year's deadline. PDFs that name no year (most
+    syllabi, regulations) are never treated as stale.
+    """
+    years = [int(y) for y in _YEAR_RE.findall(f"{unquote(url)} {title or ''}")]
+    return bool(years) and max(years) < date.today().year - max_age_years
+
+
+@dataclass
+class _PdfCandidate:
+    url: str
+    data: bytes
+    source_hash: str
+    pdf: PdfText
+    page_type: str
+    score: float
+
+    @property
+    def newest_year(self) -> int:
+        years = [int(y) for y in _YEAR_RE.findall(f"{unquote(self.url)} {self.pdf.title}")]
+        return max(years, default=0)
 
 
 def _normalize(url: str) -> str:
@@ -131,33 +204,30 @@ def _page_text_and_title(resp) -> tuple[str, str | None]:
     return (markdown or "").strip(), title
 
 
-async def _fetch_pdf(url: str, client: httpx.AsyncClient) -> CrawledPage | None:
+async def _download_pdf(url: str, client: httpx.AsyncClient) -> bytes | None:
     try:
         resp = await client.get(url)
         resp.raise_for_status()
     except Exception as exc:
         logger.debug("PDF fetch failed %s: %s", url, exc)
         return None
-
-    text, title = parse_pdf_bytes(resp.content, url)
-    if not text.strip():
-        return None
-
-    settings = get_settings()
-    keep, page_type, score = classify(url, text, title,
-                                      min_score=settings.min_relevance_score)
-    if not keep:
-        return None
-    return CrawledPage(url=url, title=title, text=text,
-                       source_kind="pdf", page_type=page_type, score=score)
+    # Some sites answer a missing PDF with their HTML homepage and a 200.
+    return resp.content if resp.content[:5] == b"%PDF-" else None
 
 
 async def crawl_college(
     college: CollegeConfig,
     *,
     stats: CrawlStats | None = None,
+    known_pdfs: dict[str, tuple[str | None, int]] | None = None,
 ) -> list[CrawledPage]:
-    """Discover, prioritise, fetch and filter one college's site."""
+    """Discover, prioritise, fetch and filter one college's site.
+
+    `known_pdfs` maps url -> (source_hash, char_count) from the last refresh.
+    A PDF whose download hashes the same is returned as `unchanged` without
+    being parsed, which is what keeps a repeat refresh fast.
+    """
+    known_pdfs = known_pdfs or {}
     settings = get_settings()
     stats = stats or CrawlStats()
     max_pages = settings.max_pages_per_college
@@ -206,6 +276,9 @@ async def crawl_college(
         page_timeout=settings.request_timeout_seconds * 1000,
         word_count_threshold=20,
         user_agent=USER_AGENT,
+        excluded_tags=EXCLUDED_TAGS,
+        excluded_selector=EXCLUDED_SELECTOR,
+        js_code=COUNTER_JS,
     )
 
     link_walk = inventory.source != "sitemap"   # only expand links if needed
@@ -264,9 +337,15 @@ async def crawl_college(
                             html_queue = html_queue[:fetch_budget]
 
     # ---------------- 5. fetch pdfs ----------------
+    # Download, read the text layer, judge by content, then keep the most
+    # relevant within a per-college character budget. Unchanged PDFs keep
+    # their place without being read again. OCR runs last, and only on the
+    # scans that made the cut.
     pdf_queue.sort(key=lambda u: score_url(u).score, reverse=True)
     pdf_budget = max(0, max_pages - len(results))
     pdf_queue = pdf_queue[: pdf_budget + settings.crawl_concurrency]
+    chars_left = settings.pdf_char_budget
+    candidates: list[_PdfCandidate] = []
 
     if pdf_queue:
         limits = httpx.Limits(max_connections=settings.crawl_concurrency)
@@ -277,15 +356,65 @@ async def crawl_college(
             headers={"User-Agent": USER_AGENT},
         ) as client:
             for i in range(0, len(pdf_queue), settings.crawl_concurrency):
-                if len(results) >= max_pages:
-                    break
-                chunk = pdf_queue[i: i + settings.crawl_concurrency]
-                pages = await asyncio.gather(*[_fetch_pdf(u, client) for u in chunk])
-                for p in pages:
-                    if p is not None:
-                        results.append(p)
-                        stats.kept += 1
-                        stats.pdfs += 1
+                batch = pdf_queue[i: i + settings.crawl_concurrency]
+                downloads = await asyncio.gather(*[_download_pdf(u, client) for u in batch])
+                for url, data in zip(batch, downloads):
+                    if data is None:
+                        stats.failed += 1
+                        continue
+                    digest = hashlib.sha256(data).hexdigest()
+                    known_hash, known_chars = known_pdfs.get(url, (None, 0))
+                    if known_hash == digest:
+                        results.append(CrawledPage(
+                            url=url, title=None, text="", source_kind="pdf",
+                            page_type="", source_hash=digest, unchanged=True))
+                        chars_left -= known_chars
+                        stats.pdfs_unchanged += 1
+                        continue
+
+                    pdf = await asyncio.to_thread(read_pdf, data, url)
+                    if _is_stale(url, pdf.title, settings.pdf_max_age_years):
+                        stats.pdfs_stale += 1
+                        continue
+                    if pdf.is_scan:
+                        # No text to judge yet; the URL and title are all we have.
+                        url_score = score_url(url)
+                        if url_score.score < settings.min_relevance_score:
+                            stats.dropped_content += 1
+                            continue
+                        page_type, score = url_score.page_type, url_score.score
+                    else:
+                        keep, page_type, score = classify(
+                            url, pdf.text, pdf.title,
+                            min_score=settings.min_relevance_score)
+                        if not keep:
+                            stats.dropped_content += 1
+                            continue
+                    candidates.append(_PdfCandidate(url, data, digest, pdf,
+                                                    page_type, score))
+
+    # Most relevant first; between equals, the newer document.
+    candidates.sort(key=lambda c: (c.score, c.newest_year), reverse=True)
+    for cand in candidates:
+        if len(results) >= max_pages:
+            stats.pdfs_over_budget += 1
+            continue
+        text = cand.pdf.text
+        if cand.pdf.is_scan and cand.pdf.pages <= 30:
+            text = await asyncio.to_thread(ocr_pdf, cand.data, cand.url) or text
+            stats.pdfs_ocr += 1
+        if not text.strip():
+            continue
+        if len(text) > chars_left:
+            stats.pdfs_over_budget += 1
+            continue
+        chars_left -= len(text)
+        results.append(CrawledPage(
+            url=cand.url, title=cand.pdf.title, text=text, source_kind="pdf",
+            page_type=cand.page_type, score=cand.score,
+            source_hash=cand.source_hash))
+        stats.kept += 1
+        stats.pdfs += 1
 
     logger.info("Crawled %s: %s", college.id, stats.summary())
     return results[:max_pages]

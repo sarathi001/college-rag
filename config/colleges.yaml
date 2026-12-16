@@ -29,10 +29,33 @@ colleges:
     name: PES University
     base_url: https://pes.edu/
 
-  # - id: cbit-hyderabad
-  #   name: Chaitanya Bharathi Institute of Technology
-  #   base_url: https://www.cbit.ac.in/
-  #
-  # - id: vnr-vjiet
-  #   name: VNR Vignana Jyothi Institute of Engineering and Technology
-  #   base_url: https://vnrvjiet.ac.in/
+  - id: cbit-hyderabad
+    name: Chaitanya Bharathi Institute of Technology
+    base_url: https://www.cbit.ac.in/
+    aliases: ["CBIT Gandipet", "CBIT Hyderabad"]
+  
+  - id: vnr-vjiet
+    name: VNR Vignana Jyothi Institute of Engineering and Technology
+    base_url: https://vnrvjiet.ac.in/
+    aliases: ["VNR", "VNR VJIET", "VNRVJIET"]
+  
+  - id: bit
+    name: Bangalore Institute Of Technology
+    base_url: https://bit-bangalore.edu.in/
+    aliases: ["BIT Bangalore", "BIT Bengaluru"]
+
+  - id: bmsce
+    name: BMS College Of Engineering
+    base_url: https://bmsce.ac.in/
+    aliases: ["BMS College", "BMSCE", "B M S College of Engineering"]
+
+  - id: rvce
+    name: RV College Of Engineering
+    base_url: https://rvce.edu.in/
+    aliases: ["RV College", "RVCE", "R V College of Engineering"]
+  
+  - id: msrit
+    name: M S Ramaiah Institute of Technology
+    base_url: https://www.msrit.edu/
+    aliases: ["MSRIT", "Ramaiah", "RIT Bangalore"]
+  

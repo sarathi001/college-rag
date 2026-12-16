@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -46,6 +47,29 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+def require_admin(authorization: str | None = Header(default=None)) -> None:
+    """Gate for admin endpoints: needs "Authorization: Bearer <ADMIN_TOKEN>".
+
+    With no ADMIN_TOKEN configured the endpoints are refused outright, so a
+    deployment that forgets the setting is closed, not open to anyone.
+    """
+    expected = get_settings().admin_token
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin actions are disabled: set ADMIN_TOKEN in .env and restart.",
+        )
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(
+        token.strip().encode(), expected.encode()
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Missing or wrong admin token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +188,7 @@ def colleges() -> dict[str, Any]:
     return {"colleges": rows}
 
 
-@app.get("/colleges/{college_id}/inspect")
+@app.get("/colleges/{college_id}/inspect", dependencies=[Depends(require_admin)])
 async def inspect_college(college_id: str, limit: int = 40) -> dict[str, Any]:
     """Dry run: what auto-discovery found, without fetching page content.
 
@@ -203,7 +227,7 @@ async def _run_refresh(college_id: str | None, force: bool) -> list[dict[str, An
         return [r.as_dict() for r in await refresh_all(force=force)]
 
 
-@app.post("/refresh")
+@app.post("/refresh", dependencies=[Depends(require_admin)])
 async def refresh(req: RefreshRequest, background: BackgroundTasks) -> dict[str, Any]:
     """The refresh button. Re-crawls and re-indexes; never retrains anything."""
     if req.college_id and req.college_id not in load_colleges():

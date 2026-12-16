@@ -305,10 +305,10 @@ browser keeps only a session id in `localStorage`.
 | `GET /` | Student-facing chat page |
 | `POST /chat` | Chat message, routed automatically (no college id) |
 | `POST /ask` | Direct question against a specific `college_id` |
-| `POST /refresh` | **The refresh button.** Re-crawl + re-index |
+| `POST /refresh` | **The refresh button.** Re-crawl + re-index (admin token) |
 | `GET /refresh/status` | Progress and result of the last refresh |
 | `GET /colleges` | Indexed colleges with page/chunk counts |
-| `GET /colleges/{id}/inspect` | Dry run: what auto-discovery found |
+| `GET /colleges/{id}/inspect` | Dry run: what auto-discovery found (admin token) |
 | `GET /health` | Liveness + active model config |
 
 Ask:
@@ -323,10 +323,16 @@ curl -X POST localhost:8000/ask -H 'Content-Type: application/json' -d '{
 Refresh:
 
 ```bash
-curl -X POST localhost:8000/refresh -H 'Content-Type: application/json' -d '{
+curl -X POST localhost:8000/refresh \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' -d '{
   "college_id": "your-college-id"
 }'
 ```
+
+`/refresh` and `/colleges/{id}/inspect` are admin endpoints: they need the
+`ADMIN_TOKEN` from `.env` as a bearer token, and are switched off entirely
+while it is unset. The CLI talks to the database directly and needs no token.
 
 ---
 
@@ -353,16 +359,36 @@ The things that keep answers correct, in the order they matter:
    retrieved sources, requires a citation on every date/fee/number, requires
    exact quoting of dates, and requires saying *"I couldn't find this on the
    official website"* rather than guessing. Read it before changing it.
-2. **`college_id` filtering** in every query — one college's facts can never be
+2. **The number check** (`app/query/verify.py`) — after generation, every
+   number in the answer must appear in one of its sources. If one does not,
+   the student gets "couldn't find" and the source links instead. No LLM call.
+   `VERIFY_NUMBERS=false` turns it off.
+3. **`college_id` filtering** in every query — one college's facts can never be
    offered as another's.
-3. **Reranking** — retrieval casts a wide net (top 20), the reranker picks the
+4. **Reranking** — retrieval casts a wide net (top 15), the reranker picks the
    5 that actually answer the question.
-4. **Hybrid search** — vector search handles paraphrase, keyword search catches
-   exact strings like a course code or a specific date.
-5. **Citations returned with every answer** — show them in your UI. It is both
+5. **Hybrid search** — vector search handles paraphrase, keyword search catches
+   exact strings like a course code or a specific date. Keyword terms are
+   OR-ed, with the college's own name removed, so a natural question still
+   matches.
+6. **Citations returned with every answer** — show them in your UI. It is both
    the trust feature and the way students verify.
 
 Tuning knobs live in `.env`: `RETRIEVE_TOP_K`, `RERANK_TOP_N`, `CHUNK_TOKENS`.
+
+### Measuring it
+
+```bash
+python -m app.cli eval --college pes                   # ~$0.05, with and without reranker
+python -m app.cli eval --college pes --retrieval-only  # free, no API calls
+```
+
+Runs the question set in `eval/<college>_questions.yaml`, scores each answer
+against the expected fact, and labels every failure with its cause (not
+crawled, not extracted, retrieval miss, dropped by top-N, generation). Run it
+before and after any change to retrieval, prompts or crawling. Expected
+answers must be checked against the live site by hand: a refresh alone cannot
+verify them, since the eval exists to catch what the crawler got wrong.
 
 ---
 
@@ -383,6 +409,9 @@ OpenAI-compatible gateway all drop in the same way.
 *and* the `vector(1024)` dimension in `sql/schema.sql`, then re-index with
 `--force`. Vectors from different models are not comparable.
 
+**AWS.** EC2 for the app plus RDS PostgreSQL for the data; step by step in
+[deploy/AWS.md](deploy/AWS.md).
+
 **Scaling.** The HNSW index handles hundreds of thousands of chunks on a modest
 instance. Embedding is the CPU-heavy step; if refreshes get slow, run ingestion
 on a separate worker from the API.
@@ -402,7 +431,7 @@ app/
     discovery.py       robots.txt + sitemap expansion -> page inventory
     relevance.py       topic vocabulary scoring (replaces URL patterns)
     crawler.py         prioritised crawl + content-based filtering
-    parser.py          Docling -> PyMuPDF fallback
+    parser.py          PyMuPDF first; Docling for short PDFs, OCR only for scans
     chunker.py         structure-aware chunking + content hashing
     embedder.py        bge-m3 embeddings
     pipeline.py        refresh orchestration (incremental)

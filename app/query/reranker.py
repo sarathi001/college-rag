@@ -9,15 +9,13 @@ body of `rerank()` and leave every caller unchanged.
 from __future__ import annotations
 
 import logging
-import threading
 from functools import lru_cache
 
 from app.config import get_settings
+from app.gpu import GPU_LOCK
 from app.query.retriever import RetrievedChunk
 
 logger = logging.getLogger(__name__)
-
-_lock = threading.Lock()
 
 
 @lru_cache(maxsize=1)
@@ -48,7 +46,7 @@ def rerank(
     try:
         reranker = _get_reranker()
         pairs = [[question, c.content] for c in chunks]
-        with _lock:
+        with GPU_LOCK:
             scores = reranker.compute_score(pairs, normalize=True)
         if not isinstance(scores, list):
             scores = [scores]

@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-v4-flash"
+    # Per attempt; three attempts in all. Normal answers take 2-5 s.
+    deepseek_timeout_seconds: float = 45.0
 
     # Embeddings
     embedding_model: str = "BAAI/bge-m3"
@@ -33,8 +35,13 @@ class Settings(BaseSettings):
     enable_rerank: bool = True
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
 
+    # Reject a grounded answer if it states a number found in none of its
+    # sources (app/query/verify.py). The student gets "couldn't find" plus
+    # the source links instead of a possibly invented fee or date.
+    verify_numbers: bool = True
+
     # Retrieval
-    retrieve_top_k: int = 20
+    retrieve_top_k: int = 15
     rerank_top_n: int = 5
     chunk_tokens: int = 600
     chunk_overlap_tokens: int = 80
@@ -54,6 +61,22 @@ class Settings(BaseSettings):
     # 1.0 is permissive by design: missing an admission deadline costs more
     # than indexing a marginal page.
     min_relevance_score: float = 1.0
+
+    # PDFs. Long ones are read for their first pages only (app/ingest/parser.py).
+    # Most relevant PDFs are kept first until this many characters per college
+    # (~1,250 chunks). Keeps one college's cost bounded and predictable.
+    pdf_char_budget: int = 3_000_000
+    # Skip PDFs whose URL or title names no year newer than this many years ago.
+    pdf_max_age_years: int = 3
+
+    # Colleges refreshed at once by `refresh --all`. Each runs its own browser,
+    # and each site still gets only crawl_concurrency requests at a time.
+    refresh_concurrency: int = 2
+
+    # Secret for admin endpoints (/refresh, /colleges/{id}/inspect), sent as
+    # "Authorization: Bearer <token>". Empty disables those endpoints, so a
+    # server that forgets to set it is closed rather than open.
+    admin_token: str = ""
 
     colleges_file: Path = PROJECT_ROOT / "config" / "colleges.yaml"
 

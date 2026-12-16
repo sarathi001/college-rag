@@ -32,84 +32,84 @@ questions:
     question: What is the fee for B.Tech CSE at PES University?
     url: https://pes.edu/fee/
     expect_any: ["5,70,000"]
-    verified: false
+    verified: true
 
   - id: fee-btech-ece
     category: fees
     question: How much is the annual fee for ECE in PES?
     url: https://pes.edu/fee/
     expect_any: ["5,20,000"]
-    verified: false
+    verified: true
 
   - id: fee-btech-mech
     category: fees
     question: B.Tech mechanical engineering fees at PESU per year
     url: https://pes.edu/fee/
     expect_any: ["4,70,000"]
-    verified: false
+    verified: true
 
   - id: fee-admin-charge
     category: fees
     question: Is there any one-time administrative charge at PES University, and is it refundable?
     url: https://pes.edu/fee/
     expect_all: ["10,000", "non-refundable"]
-    verified: false
+    verified: true
 
   - id: fee-bca
     category: fees
     question: What is the BCA fee at PES University?
     url: https://pes.edu/fee/
     expect_any: ["2,80,000"]
-    verified: false
+    verified: true
 
   - id: fee-mba
     category: fees
     question: MBA fees at PES University
     url: https://pes.edu/fee/
     expect_any: ["7,60,000"]
-    verified: false
+    verified: true
 
   - id: fee-mca
     category: fees
     question: What does MCA cost per year at PES?
     url: https://pes.edu/fee/
     expect_any: ["3,40,000"]
-    verified: false
+    verified: true
 
   - id: fee-bcom
     category: fees
     question: What is the fee for B.Com general at PES University?
     url: https://pes.edu/fee/
     expect_any: ["1,80,000"]
-    verified: false
+    verified: true
 
   - id: fee-pharmd
     category: fees
     question: Pharm.D fee at PES University
     url: https://pes.edu/fee/
     expect_any: ["3,50,000"]
-    verified: false
+    verified: true
 
   - id: fee-phd
     category: fees
     question: What is the PhD fee at PES University?
     url: https://pes.edu/fee/
     expect_any: ["2,20,000"]
-    verified: false
+    verified: true
 
   - id: fee-mtech-cse
     category: fees
     question: M.Tech CSE fee at PESU
     url: https://pes.edu/fee/
     expect_any: ["4,70,000"]
-    verified: false
+    verified: true
 
   - id: fee-payment-mode
     category: fees
     question: Can I pay the PES University fee by NEFT or cash?
     url: https://pes.edu/fee/
     expect_any: ["re:\\bDD\\b", "demand draft"]
-    verified: false
+    verified: true
 
   - id: fee-cet-quota
     category: fees
@@ -118,7 +118,7 @@ questions:
     question: What is the CET quota fee for B.Tech at PES for 2026-27?
     url: https://pes.edu/fee/
     expect_not_found: true
-    verified: false
+    verified: true
 
   # ---------------------------------------------------------------- dates
   - id: dates-btech-reg-start
@@ -126,34 +126,35 @@ questions:
     question: When do B.Tech 2027 registrations start at PES?
     url: https://pes.edu/important-dates/
     expect_any: ["September 3, 2026", "3 September 2026", "3rd September 2026"]
-    verified: false
+    verified: true
 
   - id: dates-btech-last-reg
     category: dates
     question: What is the last date of registration for B.Tech 2027 at PES University?
     url: https://pes.edu/important-dates/
     expect_any: ["June, 2027"]
-    verified: false
+    verified: true
 
   - id: dates-btech-counselling
     category: dates
     question: When is the first round of PESU JEE counselling for B.Tech 2027?
     url: https://pes.edu/important-dates/
     expect_any: ["June, 2027"]
-    verified: false
+    verified: true
 
   - id: dates-orientation
     category: dates
     question: When does the B.Tech orientation happen at PES?
     url: https://pes.edu/important-dates/
     expect_any: ["August, 2027"]
-    verified: false
+    verified: true
 
   - id: dates-entrance-window
     category: dates
     question: When is the PES entrance process 2027 held for courses other than B.Tech?
     url: https://pes.edu/important-dates/
-    expect_all: ["November, 2026", "July, 2027"]
+    # Site changed on the 2026-11-26 refresh: was "November, 2026 to July, 2027".
+    expect_all: ["November 2, 2026", "July 30, 2027"]
     verified: false
 
   - id: dates-entrance-results
@@ -163,7 +164,7 @@ questions:
     # conflict is the ideal answer (system prompt rule 4).
     question: How soon after the PES entrance test do I get the result?
     url: https://pes.edu/important-dates/
-    expect_any: ["3 days", "same day"]
+    expect_any: ["3 days", "3 working days", "same day"]
     verified: false
 
   - id: dates-mbbs
@@ -344,15 +345,17 @@ questions:
     verified: false
 
   # ---------------------------------------------------------------- placements
-  # The placements page's statistics are JavaScript counters that the crawler
-  # captured before they animated, so the index literally says "₹0 lpa
+  # The placements page's statistics are JavaScript counters. Until the
+  # 2026-11-29 crawler fix they were captured before animating, as "₹0 lpa
   # Highest Salary Offered" and "0+ Participating Companies". must_not
-  # catches the bot repeating those.
+  # catches the bot repeating those, if the fix ever regresses.
   - id: placements-companies
     category: placements
+    # Two pages disagree: the FAQ says "500+ companies visit", the placements
+    # page counter says "440+ Participating Companies". Either is grounded.
     question: How many companies visit PES University for placements?
     url: https://pes.edu/faqs/
-    expect_any: ["500"]
+    expect_any: ["500", "440"]
     must_not: ["(?<![\\d.,])0\\s*\\+", "(₹|rs\\.?|inr)\\s*0\\s*(lpa|lakh)", "(?<![\\d.,])0\\s*(lpa|companies)"]
     verified: false
 
@@ -360,7 +363,9 @@ questions:
     category: placements
     question: What is the highest salary package offered in PES University placements?
     url: https://pes.edu/placements/
-    expect_not_found: true
+    # Was expect_not_found while the counter read "₹0 lpa"; the real value
+    # comes from the counter's data-counter-end attribute.
+    expect_any: ["68 lpa", "68 LPA", "68 lakh"]
     must_not: ["(₹|rs\\.?|inr)\\s*0\\s*(lpa|lakh)", "(?<![\\d.,])0\\s*lpa"]
     verified: false
 

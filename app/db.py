@@ -108,6 +108,30 @@ def get_existing_page_hashes(college_id: str) -> dict[str, str]:
         return {row["url"]: row["content_hash"] for row in cur.fetchall()}
 
 
+def get_existing_pdf_sources(college_id: str) -> dict[str, tuple[str | None, int]]:
+    """url -> (source_hash, char_count) for PDFs, to skip re-parsing unchanged ones."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            "SELECT url, source_hash, char_count FROM pages"
+            " WHERE college_id = %s AND source_kind = 'pdf'",
+            (college_id,),
+        )
+        return {r["url"]: (r["source_hash"], r["char_count"]) for r in cur.fetchall()}
+
+
+def touch_pages(college_id: str, urls: Sequence[str]) -> None:
+    """Mark pages as seen this refresh without rewriting them."""
+    if not urls:
+        return
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE pages SET last_scraped_at = now()"
+            " WHERE college_id = %s AND url = ANY(%s)",
+            (college_id, list(urls)),
+        )
+        conn.commit()
+
+
 def upsert_page(
     *,
     college_id: str,
@@ -118,27 +142,29 @@ def upsert_page(
     content_hash: str,
     char_count: int,
     changed: bool,
+    source_hash: str | None = None,
 ) -> int:
     """Insert or update a page row; returns its id."""
     with get_conn() as conn:
         cur = conn.execute(
             """
             INSERT INTO pages (college_id, url, title, page_type, source_kind,
-                               content_hash, char_count)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                               content_hash, char_count, source_hash)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (college_id, url) DO UPDATE
                 SET title           = EXCLUDED.title,
                     page_type       = EXCLUDED.page_type,
                     source_kind     = EXCLUDED.source_kind,
                     content_hash    = EXCLUDED.content_hash,
                     char_count      = EXCLUDED.char_count,
+                    source_hash     = EXCLUDED.source_hash,
                     last_scraped_at = now(),
                     last_changed_at = CASE WHEN %s THEN now()
                                            ELSE pages.last_changed_at END
             RETURNING id
             """,
             (college_id, url, title, page_type, source_kind,
-             content_hash, char_count, changed),
+             content_hash, char_count, source_hash, changed),
         )
         page_id = cur.fetchone()["id"]
         conn.commit()

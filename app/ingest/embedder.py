@@ -8,14 +8,13 @@ are not comparable.
 from __future__ import annotations
 
 import logging
-import threading
 from functools import lru_cache
 
 from app.config import get_settings
+from app.gpu import GPU_LOCK
 
 logger = logging.getLogger(__name__)
 
-_lock = threading.Lock()
 
 
 @lru_cache(maxsize=1)
@@ -34,7 +33,7 @@ def embed_documents(texts: list[str], batch_size: int = 16) -> list[list[float]]
     if not texts:
         return []
     model = _get_model()
-    with _lock:
+    with GPU_LOCK:
         vectors = model.encode(
             texts,
             batch_size=batch_size,
@@ -48,7 +47,7 @@ def embed_documents(texts: list[str], batch_size: int = 16) -> list[list[float]]
 def embed_query(text: str) -> list[float]:
     """Embed a single student question for retrieval."""
     model = _get_model()
-    with _lock:
+    with GPU_LOCK:
         vector = model.encode(
             [text],
             normalize_embeddings=True,

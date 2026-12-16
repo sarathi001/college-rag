@@ -113,6 +113,16 @@ _STOP_WORDS = frozenset({
     "university", "institute", "institution", "school",
 })
 
+# College acronyms that are also everyday English words. Matched only when the
+# student writes them in capitals: "fees at BIT" is the college, "explain a
+# bit about GATE" is not. Add to this list when a new college's acronym
+# collides with a common word.
+COMMON_WORD_ACRONYMS = frozenset({
+    "bit", "nit", "ace", "act", "aim", "arc", "art", "can", "cap", "cast",
+    "core", "dial", "dit", "fit", "git", "hit", "kit", "lit", "mad", "met",
+    "pit", "rit", "sit", "tip", "top", "vit", "wit",
+})
+
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
 
@@ -161,15 +171,20 @@ class CollegeAliases:
     name: str
     aliases: set[str] = field(default_factory=set)
 
-    def best_match_score(self, text_norm: str, text_squashed: str = "") -> float:
+    def best_match_score(self, text_norm: str, text_squashed: str = "",
+                         raw: str = "") -> float:
         """Highest-confidence direct hit of any alias inside the message."""
         best = 0.0
         for alias in self.aliases:
             if not alias:
                 continue
             hit = False
+            if alias in COMMON_WORD_ACRONYMS:
+                # Only "BIT" written in capitals, never "a bit".
+                if re.search(rf"\b{re.escape(alias.upper())}\b", raw):
+                    hit = True
             # Word-boundary containment, so "pes" does not match "types"
-            if re.search(rf"\b{re.escape(alias)}\b", text_norm):
+            elif re.search(rf"\b{re.escape(alias)}\b", text_norm):
                 hit = True
             # Also catch run-together spellings like "vnrvjiet" or
             # "pesuniversity". Only for longer aliases, to avoid accidents.
@@ -232,7 +247,7 @@ def match_college(message: str, index: list[CollegeAliases]
     text_squashed = _squash(message)
     scored: list[tuple[float, CollegeAliases]] = []
     for entry in index:
-        s = entry.best_match_score(text_norm, text_squashed)
+        s = entry.best_match_score(text_norm, text_squashed, raw=message)
         if s > 0:
             scored.append((s, entry))
 

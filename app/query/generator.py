@@ -18,6 +18,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.config import get_settings
 from app.query.retriever import RetrievedChunk
+from app.query.verify import unsupported_numbers
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,10 @@ class Answer:
     citations: list[dict[str, Any]]
     model: str
     usage: dict[str, int] | None = None
+    # Numbers the answer stated that none of its sources contain. Non-empty
+    # means the check fired; whether the answer was replaced depends on
+    # VERIFY_NUMBERS.
+    unsupported_numbers: list[str] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -69,6 +74,7 @@ class Answer:
             "citations": self.citations,
             "model": self.model,
             "usage": self.usage,
+            "unsupported_numbers": self.unsupported_numbers or [],
         }
 
 
@@ -81,9 +87,14 @@ def _get_client():
         raise RuntimeError(
             "DEEPSEEK_API_KEY is not set. Copy .env.example to .env and fill it in."
         )
+    # Without a timeout the SDK waits 10 minutes per attempt, and a stalled
+    # DeepSeek request did hang an eval for hours. Retries are left to the
+    # tenacity decorator on _complete_messages, so they aren't doubled here.
     return OpenAI(
         api_key=settings.deepseek_api_key,
         base_url=settings.deepseek_base_url,
+        timeout=settings.deepseek_timeout_seconds,
+        max_retries=0,
     )
 
 
@@ -130,8 +141,12 @@ def generate_answer(
     chunks: list[RetrievedChunk],
     *,
     college_name: str,
+    verify: bool | None = None,
 ) -> Answer:
+    """`verify` overrides VERIFY_NUMBERS; eval passes False to see raw answers."""
     settings = get_settings()
+    if verify is None:
+        verify = settings.verify_numbers
 
     if not chunks:
         return Answer(
@@ -177,5 +192,32 @@ def generate_answer(
         for i, c in enumerate(chunks, start=1)
     ]
 
+    # The question and college name count as sources: echoing "2026-27" from
+    # the question is not an invented number.
+    missing = unsupported_numbers(
+        text, [c.content for c in chunks] + [question, college_name])
+    if missing:
+        logger.warning("Answer states numbers not in its sources: %s | q=%r",
+                       missing, question)
+        if verify:
+            text = (
+                "I couldn't find this on the official website with enough "
+                "certainty to give you exact figures. Please check these "
+                "official pages directly:\n\n"
+                + "\n".join(f"- [{c['title']}]({c['url']})"
+                            for c in _unique_by_url(citations))
+            )
+
     return Answer(text=text, citations=citations,
-                  model=settings.deepseek_model, usage=usage)
+                  model=settings.deepseek_model, usage=usage,
+                  unsupported_numbers=missing)
+
+
+def _unique_by_url(citations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    out = []
+    for c in citations:
+        if c["url"] not in seen:
+            seen.add(c["url"])
+            out.append(c)
+    return out

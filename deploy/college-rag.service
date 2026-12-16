@@ -1,0 +1,28 @@
+# systemd unit for the College RAG API.
+# deploy/setup.sh fills in __USER__ and __APP_DIR__ and installs this as
+# /etc/systemd/system/college-rag.service.
+#
+#   sudo systemctl status college-rag      is it running?
+#   sudo systemctl restart college-rag     after a code or .env change
+#   journalctl -u college-rag -f           live logs
+
+[Unit]
+Description=College RAG API (uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP_DIR__
+# One worker on purpose: the refresh lock lives in the process, and each worker
+# would load its own copy of the embedding and rerank models (several GB).
+ExecStart=__APP_DIR__/.venv/bin/python -m uvicorn app.api:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=always
+RestartSec=5
+# First start downloads and loads the models; give it time.
+TimeoutStartSec=600
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

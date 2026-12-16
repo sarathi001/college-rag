@@ -39,7 +39,7 @@ SITEMAP_GUESSES = (
 # Subdomains that are almost always high-volume and low-value for student
 # questions. Generic across institutions, not tuned per college.
 NOISY_SUBDOMAINS = frozenset({
-    "news", "events", "blog", "mail", "webmail", "smtp", "ftp",
+    "news", "events", "blog", "mail", "webmail", "email", "smtp", "ftp",
     "alumni", "shop", "store", "payment", "pay", "erp", "lms",
     "moodle", "canvas", "library", "opac", "journal", "journals",
     "conference", "conferences", "git", "vpn", "remote",

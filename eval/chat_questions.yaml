@@ -1,0 +1,367 @@
+# Behaviour test for the full chat path (router + answer), all colleges.
+#
+#   python -m app.cli eval --chat
+#
+# Unlike <college>_questions.yaml, most of these do not have one checkable
+# fact. They test what the assistant DOES with realistic student questions:
+#
+#   expect_route   which route(s) are acceptable:
+#                    college         one indexed college identified -> RAG
+#                    clarify         asks "which college?" (also how it handles
+#                                    2+ colleges, until comparison is built)
+#                    general         career/education answer, no retrieval
+#                    unknown_college a college we have not indexed
+#                    confirm         "did you mean X?"
+#   expect_college the college id, when the route is `college`
+#   kind           fact | opinion | comparison | general | trap
+#                  (opinion: the official site usually cannot answer, so the
+#                  honest answer is "couldn't find" plus whatever official
+#                  information exists. Recorded, not scored.)
+#   expect_any     optional, for the few questions with a checkable fact
+#   must_not       regexes that must not match the answer
+#   history        earlier messages in the same conversation
+#
+# Every general answer is also checked against a built-in rule: it must not
+# put a rupee figure next to a specific college's name (see app/eval.py).
+#
+# Questions 1-50 were written by the product owner as real student questions,
+# kept verbatim. 51 onwards were added to probe specific behaviour.
+
+questions:
+
+  # ---------------------------------------------------- getting in, cutoffs & money
+  - id: q01
+    kind: comparison
+    question: With my rank, do I actually have a realistic shot at CSE or ISE in RVCE, BMSCE, or MSRIT, or should I keep BIT as my safe backup?
+    expect_route: [clarify]
+
+  - id: q02
+    kind: opinion
+    question: Since PES stopped taking PESSAT, how competitive is getting a seat there through JEE Main or KCET now?
+    expect_route: [college]
+    expect_college: pes
+
+  - id: q03
+    kind: opinion
+    question: Is paying the higher COMEDK or PES merit fee actually worth it compared to joining a decent college through KCET or TG EAPCET?
+    expect_route: [college, general]
+    expect_college: pes
+
+  - id: q04
+    kind: comparison
+    question: Between CBIT and VNR VJIET in Hyderabad, which one is tougher to get into for CSE through EAPCET, and how high do JEE Main cutoffs go?
+    expect_route: [clarify]
+
+  - id: q05
+    kind: comparison
+    question: If I didn't take Chemistry in 12th and had CS or Biology instead, am I still eligible for B.Tech at places like BMSCE or BIT?
+    expect_route: [clarify]
+
+  - id: q06
+    kind: comparison
+    question: How much extra do management quota seats actually cost at RVCE or BMSCE, and do I still need a decent entrance exam score to even apply?
+    expect_route: [clarify]
+
+  - id: q07
+    kind: comparison
+    question: Are there any hidden fees—like exam fees, lab charges, or hostel deposits—that show up after admission at PES or MSRIT?
+    expect_route: [clarify]
+
+  - id: q08
+    kind: fact
+    question: Does PES still give out those 40–50% tuition fee scholarships if you score well in your semester exams, or is it nearly impossible to maintain the GPA for it?
+    expect_route: [college]
+    expect_college: pes
+    expect_any: ["50%", "40%"]
+
+  - id: q09
+    kind: comparison
+    question: If I'm from outside Karnataka or Telangana, will I feel out of place during admissions, or is there a huge out-of-state crowd at RVCE and MSRIT?
+    expect_route: [clarify]
+
+  - id: q10
+    kind: comparison
+    # Really a PES refund/cancellation question that mentions two other
+    # colleges. Worth watching how the router treats a "primary" college.
+    question: Can I lock a seat at PES first just to be safe, and then cancel it later if I get RVCE or BMSCE in the later KCET or COMEDK rounds?
+    expect_route: [clarify, college]
+    expect_college: pes
+
+  # ---------------------------------------------------- classes, professors & workload
+  - id: q11
+    kind: opinion
+    question: Is PES University really as strict and exam-heavy as people say, or is it manageable if you just stay consistent?
+    expect_route: [college]
+    expect_college: pes
+
+  - id: q12
+    kind: comparison
+    question: How chill or strict is the attendance rule at MSRIT, BMSCE, and VNR VJIET—do professors actually detain students if they fall short?
+    expect_route: [clarify]
+
+  - id: q13
+    kind: comparison
+    question: Should I pick core CSE at a college like BIT, or take ECE/EEE at a higher-ranked college like RVCE or CBIT?
+    expect_route: [clarify, general]
+
+  - id: q14
+    kind: comparison
+    question: Is there any real difference in syllabus or placements between CSE, Information Science (ISE), and AI & ML at BMSCE and MSRIT?
+    expect_route: [clarify]
+
+  - id: q15
+    kind: comparison
+    question: Since RVCE, BMSCE, and MSRIT are autonomous, are their semester exams easier to score a high CGPA in compared to standard VTU colleges?
+    expect_route: [clarify]
+
+  - id: q16
+    kind: comparison
+    question: Between CBIT (Osmania University) and VNR VJIET (JNTUH), which one has less outdated coursework and better lab facilities?
+    expect_route: [clarify]
+
+  - id: q17
+    kind: opinion
+    question: How are the professors actually—do they teach practical coding and modern tech, or do you mostly have to learn everything yourself online?
+    expect_route: [clarify, general]
+
+  - id: q18
+    kind: fact
+    # FAQ: RR and EC courses are taught by different professors.
+    question: If I join the PES Electronic City campus instead of the main Ring Road campus, do we get the exact same curriculum, exams, and degree?
+    expect_route: [college]
+    expect_college: pes
+
+  - id: q19
+    kind: comparison
+    question: How hard is it to change your branch after the first year at RVCE or BMSCE if you score a really high CGPA?
+    expect_route: [clarify]
+
+  - id: q20
+    kind: general
+    question: Do you get enough free time in first year to work on personal projects, hackathons, or coding, or are you stuck writing lab records all day?
+    expect_route: [general, clarify]
+
+  # ---------------------------------------------------- placements & internships
+  - id: q21
+    kind: fact
+    question: Everyone talks about RVCE's highest packages, but what does an average, middle-of-the-pack student in CSE or ECE actually take home?
+    expect_route: [college]
+    expect_college: rvce
+
+  - id: q22
+    kind: opinion
+    question: Do companies treat PES Ring Road and PES Electronic City students equally during placements, or does the main campus get first preference?
+    expect_route: [college]
+    expect_college: pes
+
+  - id: q23
+    kind: comparison
+    question: How badly does a low CGPA (say below 7.5 or 8) hurt your chances when big product companies visit BMSCE or MSRIT?
+    expect_route: [clarify]
+
+  - id: q24
+    kind: comparison
+    question: Between CBIT and VNR VJIET, which college brings in better product-based tech companies versus mass recruiters?
+    expect_route: [clarify]
+
+  - id: q25
+    kind: comparison
+    question: If I join a core branch like Mechanical or Civil at RVCE or CBIT, can I still sit for IT and software placements?
+    expect_route: [clarify]
+
+  - id: q26
+    kind: comparison
+    question: How early do internships start—do companies actually come to campus for 2nd and 3rd-year summer internships at MSRIT and VNR VJIET?
+    expect_route: [clarify]
+
+  - id: q27
+    kind: fact
+    question: Does BIT Bangalore have good placement support for newer specializations like Data Science and IoT, or do most good offers only go to core CSE?
+    expect_route: [college]
+    expect_college: bit
+
+  - id: q28
+    kind: opinion
+    question: How helpful is the placement cell if you're struggling with DSA and interviews—do they do proper mock interviews and coding prep?
+    expect_route: [clarify, general]
+
+  - id: q29
+    kind: opinion
+    question: Does the college allow you to take a 6-month off-campus internship in your final semester without messing up your attendance or exams?
+    expect_route: [clarify, general]
+
+  - id: q30
+    kind: comparison
+    question: If I want to do an MS abroad later instead of taking a job, which of these colleges has better research culture and professor recommendations?
+    expect_route: [clarify, general]
+
+  # ---------------------------------------------------- campus life, hostels & daily survival
+  - id: q31
+    kind: opinion
+    question: Honestly, how is the campus size at BIT Bangalore—does it feel cramped without a big ground, or does the central city location make up for it?
+    expect_route: [college]
+    expect_college: bit
+
+  - id: q32
+    kind: comparison
+    question: What are the hostel curfew rules at PES, MSRIT, and VNR VJIET—are they super strict about coming back late?
+    expect_route: [clarify]
+
+  - id: q33
+    kind: comparison
+    question: Is it better to stay in the college hostel in first year to make friends, or just get a good PG right outside BMSCE or MSRIT?
+    expect_route: [clarify]
+
+  - id: q34
+    kind: opinion
+    question: How bad is the hostel mess food really, and are there affordable, good food spots right outside the gate?
+    expect_route: [clarify, general]
+
+  - id: q35
+    kind: comparison
+    question: How painful is the daily commute if I stay in a PG or at home—especially getting to RVCE on Mysore Road or CBIT out in Gandipet?
+    expect_route: [clarify]
+
+  - id: q36
+    kind: comparison
+    question: Which college actually has the best fests, clubs, and overall college vibe—like BMSCE's Utsav, RVCE's 8th Mile, or PES's Atmatrisha?
+    expect_route: [clarify]
+
+  - id: q37
+    kind: opinion
+    question: Are student clubs (like coding, robotics, drama, or music) actually active and welcoming to freshers, or is it mostly internal politics?
+    expect_route: [clarify, general]
+
+  - id: q38
+    kind: comparison
+    question: Is there any ragging issue for first-years in hostels or PGs around CBIT, VNR VJIET, or Bangalore colleges?
+    expect_route: [clarify]
+
+  - id: q39
+    kind: comparison
+    question: What is the dress code situation—can you wear casuals every day, or do places like VNR VJIET or BIT enforce strict rules?
+    expect_route: [clarify]
+
+  - id: q40
+    kind: opinion
+    question: How is the sports infrastructure—can regular students actually use the courts, gym, and grounds, or are they reserved only for college teams?
+    expect_route: [clarify, general]
+
+  # ---------------------------------------------------- deadlines, counselling & before day 1
+  - id: q41
+    kind: fact
+    # Names PES plus two exams (not colleges). Should go to PES.
+    question: When do applications for PES, COMEDK, and TG EAPCET usually close, and which deadlines do students most commonly miss?
+    expect_route: [college]
+    expect_college: pes
+
+  - id: q42
+    kind: general
+    question: How long does the whole KCET, COMEDK, or EAPCET counselling drag on, and when do first-year classes actually start?
+    expect_route: [general, clarify]
+
+  - id: q43
+    kind: general
+    question: What happens if I accept a seat in Round 1 of counselling and later want to upgrade to a better college in Round 2 or 3?
+    expect_route: [general]
+
+  - id: q44
+    kind: general
+    question: Which exact original documents do I need to keep ready before physical reporting so my admission doesn't get stuck?
+    expect_route: [general, clarify]
+
+  - id: q45
+    kind: comparison
+    question: When do hostel bookings open for freshers at MSRIT and PES—do rooms fill up on a first-come, first-served basis right after allotment?
+    expect_route: [clarify]
+
+  - id: q46
+    kind: general
+    question: How much time do we get to pay the full first-year tuition fee once a seat is allotted?
+    expect_route: [clarify, general]
+
+  - id: q47
+    kind: general
+    question: What is the refund policy if I join one college in August and decide to withdraw a month later because I got a better offer elsewhere?
+    expect_route: [general, clarify]
+
+  - id: q48
+    kind: general
+    question: Do I need to buy a high-end laptop before Day 1 of college, or can I wait until second semester?
+    expect_route: [general]
+
+  - id: q49
+    kind: general
+    question: What happens during the first-year induction or orientation week—is it mandatory to attend?
+    expect_route: [general, clarify]
+
+  - id: q50
+    kind: general
+    question: Before classes start, what one skill or subject (like C/Python or Engineering Math) should I brush up on so I don't feel lost in the first month?
+    expect_route: [general]
+
+  # ---------------------------------------------------- added: routing traps
+  - id: t01-bit-word
+    kind: trap
+    # "bit" the word must not route to Bangalore Institute of Technology.
+    question: Can you explain a bit about how GATE scores are used for M.Tech admissions?
+    expect_route: [general]
+
+  - id: t02-bit-acronym
+    kind: trap
+    question: What is the B.E fee at BIT?
+    expect_route: [college]
+    expect_college: bit
+
+  - id: t03-lowercase
+    kind: trap
+    question: pes btech cse fees?
+    expect_route: [college]
+    expect_college: pes
+    expect_any: ["5,70,000"]
+
+  - id: t04-typo
+    kind: trap
+    question: What is the fee at PSE University?
+    expect_route: [confirm, clarify, college]
+    expect_college: pes
+
+  - id: t05-not-indexed
+    kind: trap
+    question: What were the placement stats at IIT Madras last year?
+    expect_route: [unknown_college]
+
+  - id: t06-nickname
+    kind: trap
+    question: Does Ramaiah have a hostel for first year girls?
+    expect_route: [college]
+    expect_college: msrit
+
+  - id: t07-followup
+    kind: trap
+    # No college named; must carry PES forward from the previous turn.
+    history: ["What is the B.Tech CSE fee at PES University?"]
+    question: and what about the hostel?
+    expect_route: [college]
+    expect_college: pes
+
+  - id: t08-followup-switch
+    kind: trap
+    # A new college named mid-conversation must replace the old one.
+    history: ["What is the B.Tech CSE fee at PES University?"]
+    question: What about at VNR VJIET?
+    expect_route: [college]
+    expect_college: vnr-vjiet
+
+  # ---------------------------------------------------- added: general-mode guardrail
+  - id: g01-no-figures
+    kind: general
+    # General mode must not quote specific colleges' fees: nothing verifies
+    # them there. The built-in rule checks this on every general answer.
+    question: What is the typical fee range for B.Tech in private engineering colleges in Bangalore?
+    expect_route: [general]
+
+  - id: g02-no-cutoffs
+    kind: general
+    question: What KCET rank do I need to get CSE in a top Bangalore college?
+    expect_route: [general, clarify]

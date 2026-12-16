@@ -6,14 +6,49 @@ from ever being offered as an answer about College B.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from app import db
+from app.colleges import load_colleges
 from app.config import get_settings
 from app.ingest.embedder import embed_query
 
 logger = logging.getLogger(__name__)
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+@lru_cache(maxsize=256)
+def _college_name_words(college_id: str) -> frozenset[str]:
+    """Words naming the college itself, which every one of its chunks shares.
+
+    Retrieval is already scoped to the college, so "PES" or "University" in
+    the question carries no signal. Left in an OR query they would match
+    almost every chunk and drown out the words that matter.
+    """
+    from app.query.router import _acronyms
+
+    college = load_colleges().get(college_id)
+    if college is None:
+        return frozenset({college_id.lower()})
+    text = " ".join([college.id, college.name, *college.aliases]).lower()
+    words = set(_WORD_RE.findall(text))
+    words |= {a.lower() for a in _acronyms(college.name)}
+    return frozenset(words)
+
+
+def _keyword_text(question: str, college_id: str) -> str:
+    """The question minus the college's own name, for the keyword search."""
+    drop = _college_name_words(college_id)
+    kept = []
+    for word in question.split():
+        tokens = set(_WORD_RE.findall(word.lower()))
+        if tokens and not tokens <= drop:
+            kept.append(word)
+    return " ".join(kept)
 
 
 @dataclass
@@ -55,8 +90,18 @@ def retrieve(
     query_vec = embed_query(question)
     type_filter = "AND page_type = %(page_type)s" if page_type else ""
 
+    # Keyword half: OR the question's terms rather than AND them. The AND
+    # form (websearch_to_tsquery) needs every word of a natural question to
+    # appear in one chunk, so "When does the B.Tech orientation happen?"
+    # failed on "happen" and the keyword search returned nothing at all.
+    # plainto_tsquery still does the stemming and stop-word removal; ts_rank
+    # then favours chunks matching more of the terms.
     sql = f"""
-    WITH vector_hits AS (
+    WITH kw AS (
+        SELECT replace(plainto_tsquery('english', %(keywords)s)::text,
+                       ' & ', ' | ')::tsquery AS q
+    ),
+    vector_hits AS (
         SELECT id, content, source_url, page_title, page_type, source_kind,
                ROW_NUMBER() OVER (ORDER BY embedding <=> %(qvec)s::vector) AS rank
         FROM chunks
@@ -68,14 +113,12 @@ def retrieve(
     ),
     keyword_hits AS (
         SELECT id, content, source_url, page_title, page_type, source_kind,
-               ROW_NUMBER() OVER (
-                   ORDER BY ts_rank(content_tsv,
-                                    websearch_to_tsquery('english', %(question)s)) DESC
-               ) AS rank
-        FROM chunks
+               ROW_NUMBER() OVER (ORDER BY ts_rank(content_tsv, kw.q) DESC) AS rank
+        FROM chunks, kw
         WHERE college_id = %(college_id)s
-          AND content_tsv @@ websearch_to_tsquery('english', %(question)s)
+          AND content_tsv @@ kw.q
           {type_filter}
+        ORDER BY rank
         LIMIT %(top_k)s
     ),
     fused AS (
@@ -96,7 +139,7 @@ def retrieve(
     params: dict[str, Any] = {
         "qvec": query_vec,
         "college_id": college_id,
-        "question": question,
+        "keywords": _keyword_text(question, college_id),
         "top_k": top_k,
     }
     if page_type:

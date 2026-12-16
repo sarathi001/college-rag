@@ -7,6 +7,7 @@
     python -m app.cli ask --college <id> "question"
     python -m app.cli status
     python -m app.cli eval --college <id>       # accuracy test, eval/<id>_questions.yaml
+    python -m app.cli eval --chat               # behaviour test, eval/chat_questions.yaml
 """
 from __future__ import annotations
 
@@ -75,8 +76,10 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 def cmd_refresh(args: argparse.Namespace) -> int:
     if args.all:
         results = asyncio.run(refresh_all(force=args.force))
+    elif args.college and len(args.college) > 1:
+        results = asyncio.run(refresh_all(force=args.force, college_ids=args.college))
     elif args.college:
-        results = [asyncio.run(refresh_college(args.college, force=args.force))]
+        results = [asyncio.run(refresh_college(args.college[0], force=args.force))]
     else:
         print("Specify --college <id> or --all", file=sys.stderr)
         return 2
@@ -87,6 +90,7 @@ def cmd_refresh(args: argparse.Namespace) -> int:
             f"{d['college_id']}: {d['status']} — "
             f"{d['pages_seen']} seen, {d['pages_changed']} changed, "
             f"{d['pages_skipped']} unchanged, {d['pages_removed']} removed, "
+            f"{d['pages_failed']} failed, "
             f"{d['chunks_written']} chunks written"
         )
         if d.get("discovery"):
@@ -131,8 +135,14 @@ def cmd_status(_: argparse.Namespace) -> int:
 def cmd_eval(args: argparse.Namespace) -> int:
     from pathlib import Path
 
-    from app.eval import MODES, print_report, run_eval
+    from app.eval import MODES, print_chat_report, print_report, run_chat_eval, run_eval
 
+    if args.chat:
+        print_chat_report(run_chat_eval(Path(args.file) if args.file else None))
+        return 0
+    if not args.college:
+        print("Specify --college <id>, or --chat for the behaviour test", file=sys.stderr)
+        return 2
     modes = MODES if args.mode == "both" else (args.mode,)
     report = run_eval(
         args.college,
@@ -159,7 +169,8 @@ def main() -> int:
     p_inspect.set_defaults(func=cmd_inspect)
 
     p_refresh = sub.add_parser("refresh", help="crawl and re-index")
-    p_refresh.add_argument("--college", help="college id from config/colleges.yaml")
+    p_refresh.add_argument("--college", nargs="+",
+                           help="college id(s) from config/colleges.yaml; several run in parallel")
     p_refresh.add_argument("--all", action="store_true", help="refresh every college")
     p_refresh.add_argument("--force", action="store_true",
                            help="re-embed unchanged pages too")
@@ -175,7 +186,9 @@ def main() -> int:
     sub.add_parser("status", help="show index status").set_defaults(func=cmd_status)
 
     p_eval = sub.add_parser("eval", help="measure answer accuracy on a question set")
-    p_eval.add_argument("--college", required=True)
+    p_eval.add_argument("--college", help="fact test for one college")
+    p_eval.add_argument("--chat", action="store_true",
+                        help="behaviour test across all colleges (eval/chat_questions.yaml)")
     p_eval.add_argument("--file", help="question set (default: eval/<college>_questions.yaml)")
     p_eval.add_argument("--mode", choices=["both", "rerank", "plain"], default="both",
                         help="compare with and without the reranker (default: both)")
