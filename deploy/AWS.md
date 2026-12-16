@@ -172,25 +172,26 @@ You don't need to install pgvector yourself: the setup script turns it on.
 
 ## Part 7: Install the app
 
-### 7a. Copy the code from your Mac
-
-There is no GitHub remote yet, so copy the folder directly. On your Mac:
+### 7a. Log in and get the code
 
 ```bash
-cd ~/Documents/Sarathi/Heydu/college-rag
-rsync -av --exclude .venv --exclude .env --exclude .git --exclude eval/results \
-  --exclude __pycache__ -e "ssh -i ~/.ssh/rag-key.pem" \
-  ./ ubuntu@<APP-IP>:~/college-rag/
+ssh -i ~/.ssh/rag-key.pem ubuntu@<APP-IP>       # type "yes" the first time
 ```
 
-Type `yes` the first time it asks about the host. Your Mac's `.env` is left
-out on purpose: each server gets its own.
+Your prompt changes to `ubuntu@ip-...`: you are now on the server. Download
+the code from GitHub:
+
+```bash
+git clone https://github.com/sarathi001/college-rag.git
+cd college-rag
+```
+
+Only what you pushed to GitHub reaches the server. `.env` is never in the
+repo (it's in `.gitignore`): each server gets its own in the next step.
 
 ### 7b. Run the setup script
 
 ```bash
-ssh -i ~/.ssh/rag-key.pem ubuntu@<APP-IP>       # you are now on the server
-cd ~/college-rag
 bash deploy/setup.sh app _       # "_" = no domain yet; takes ~10 minutes
 ```
 
@@ -242,15 +243,12 @@ Needs the GPU quota from Part 2.
 > isn't approved yet. "Insufficient capacity": try again later, or pick a
 > different subnet (availability zone) under Network settings.
 
-Copy the code (on your Mac) and run the setup (on the worker):
+Log in, get the code and run the setup:
 
 ```bash
-rsync -av --exclude .venv --exclude .env --exclude .git --exclude eval/results \
-  --exclude __pycache__ -e "ssh -i ~/.ssh/rag-key.pem" \
-  ./ ubuntu@<WORKER-IP>:~/college-rag/
-
 ssh -i ~/.ssh/rag-key.pem ubuntu@<WORKER-IP>
-cd ~/college-rag
+git clone https://github.com/sarathi001/college-rag.git
+cd college-rag
 bash deploy/setup.sh worker      # stops and asks for .env
 nano .env                        # set DATABASE_URL (same as the app server)
 bash deploy/setup.sh worker
@@ -331,19 +329,40 @@ Refreshes are incremental: unchanged pages are skipped, so repeat refreshes
 are much quicker than the first. Add `--force` to re-embed everything (only
 needed after changing the embedding model).
 
+### Get new code onto the servers
+
+Every change goes the same way: **commit and push on your Mac, then pull on
+the servers.**
+
+```bash
+# on your Mac
+git add -A && git commit -m "..." && git push
+
+# on each server
+cd ~/college-rag && git pull
+```
+
+After pulling:
+
+- **App server:** `bash deploy/setup.sh app _` (or your domain). It's safe to
+  re-run: it installs new dependencies and restarts the app. For a change to
+  Python code or `config/` only, `sudo systemctl restart college-rag` is
+  enough.
+- **Worker:** start it first if it's stopped, then `bash deploy/setup.sh
+  worker`. For a change to Python code or `config/` only,
+  `sudo systemctl restart college-rag-worker` is enough. The worker service
+  loads the code once when it starts, so without a restart it keeps using
+  the old code until the next boot.
+
 ### Add a college
 
-1. Add it to `config/colleges.yaml` on your Mac.
-2. Copy the code to **both** machines (the rsync lines above). The worker
-   must be started to receive it.
-3. On the app server: `sudo systemctl restart college-rag`.
-4. Queue it and start the worker.
-
-### Update the code
-
-Copy with rsync to the machine(s), then re-run `bash deploy/setup.sh app _`
-(or your domain) on the app server, and `bash deploy/setup.sh worker` on the
-worker.
+1. Add it to `config/colleges.yaml` on your Mac; commit and push.
+2. App server: `git pull`, then `sudo systemctl restart college-rag` (so it
+   shows up in the chat).
+3. Start the worker, log in, `git pull`, then
+   `sudo systemctl restart college-rag-worker`.
+4. Queue the college (from either machine). If you are still logged into the
+   worker, it runs straight away; log out and it stops itself when done.
 
 ### Useful commands
 

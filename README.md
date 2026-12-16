@@ -89,6 +89,7 @@ On RDS: create the instance, then `CREATE EXTENSION vector;` once.
 ### 2. Install
 
 ```bash
+git clone https://github.com/sarathi001/college-rag.git && cd college-rag
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m playwright install chromium    # Crawl4AI needs a browser

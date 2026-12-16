@@ -6,10 +6,12 @@
 #   bash deploy/setup.sh worker              # the GPU machine that runs refreshes
 #
 # Use "_" instead of a domain until you have one (serves on the bare IP).
-# Run from the repo folder, as the normal login user (not root).
+# Run from the repo folder, as the normal login user (not root):
+#
+#   git clone https://github.com/sarathi001/college-rag.git && cd college-rag
 #
 # Safe to run again: every step checks before it changes anything. Re-run it
-# after pulling new code to reinstall dependencies and restart the service.
+# after `git pull` to reinstall dependencies and restart the service.
 # Step-by-step AWS guide: deploy/AWS.md
 set -euo pipefail
 
