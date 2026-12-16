@@ -336,3 +336,138 @@ def latest_refresh(college_id: str) -> dict[str, Any] | None:
             (college_id,),
         )
         return cur.fetchone()
+
+
+def fail_running_refresh_runs(college_id: str, error: str) -> None:
+    """Close runs left 'running' by a refresh that was cancelled or killed."""
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE refresh_runs
+               SET finished_at = now(), status = 'failed', error = %s
+             WHERE college_id = %s AND status = 'running'
+            """,
+            (error, college_id),
+        )
+        conn.commit()
+
+
+def refresh_started_within(minutes: int) -> bool:
+    """True if any refresh run (queued or started by hand) is still running and
+    began within the last `minutes`. Older 'running' rows are crash leftovers."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            SELECT 1 FROM refresh_runs
+             WHERE status = 'running'
+               AND started_at > now() - make_interval(mins => %s)
+             LIMIT 1
+            """,
+            (minutes,),
+        )
+        return cur.fetchone() is not None
+
+
+# --------------------------------------------------------------------------
+# Refresh queue (refresh_requests): the app adds jobs, the worker runs them
+# --------------------------------------------------------------------------
+def enqueue_refresh(college_ids: Sequence[str], *, force: bool,
+                    requested_by: str) -> tuple[dict[str, Any], bool]:
+    """Queue a refresh job. Returns (job, created).
+
+    An identical job that is still pending is returned instead of a duplicate,
+    so pressing the button twice doesn't crawl twice.
+    """
+    ids = sorted(set(college_ids))
+    with get_conn() as conn:
+        with conn.transaction():
+            # One enqueue at a time, so two clicks can't both miss each other.
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('refresh_requests'))")
+            cur = conn.execute(
+                """
+                SELECT * FROM refresh_requests
+                 WHERE status = 'pending' AND force = %s
+                   AND college_ids = %s::text[]
+                 ORDER BY id LIMIT 1
+                """,
+                (force, ids),
+            )
+            job, created = cur.fetchone(), False
+            if job is None:
+                cur = conn.execute(
+                    """
+                    INSERT INTO refresh_requests (college_ids, force, requested_by)
+                    VALUES (%s, %s, %s) RETURNING *
+                    """,
+                    (ids, force, requested_by),
+                )
+                job, created = cur.fetchone(), True
+        conn.commit()
+        return job, created
+
+
+def claim_next_refresh_request(worker: str) -> dict[str, Any] | None:
+    """Take the oldest pending job and mark it running. SKIP LOCKED keeps two
+    workers from taking the same job, should there ever be more than one."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            UPDATE refresh_requests
+               SET status = 'running', started_at = now(), worker = %s
+             WHERE id = (
+                   SELECT id FROM refresh_requests
+                    WHERE status = 'pending'
+                    ORDER BY id
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT 1)
+            RETURNING *
+            """,
+            (worker,),
+        )
+        job = cur.fetchone()
+        conn.commit()
+        return job
+
+
+def finish_refresh_request(job_id: int, *, status: str,
+                           results: list[dict[str, Any]] | None = None,
+                           error: str | None = None) -> None:
+    from psycopg.types.json import Jsonb
+
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE refresh_requests
+               SET status = %s, finished_at = now(), results = %s, error = %s
+             WHERE id = %s
+            """,
+            (status, Jsonb(results) if results is not None else None, error, job_id),
+        )
+        conn.commit()
+
+
+def fail_abandoned_refresh_requests(worker: str) -> int:
+    """Jobs this worker was running when it lost power (stopped mid-job, crash).
+    Marked failed so they don't show as running forever; queue them again."""
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            UPDATE refresh_requests
+               SET status = 'failed', finished_at = now(),
+                   error = 'Worker stopped before the job finished. Queue it again.'
+             WHERE status = 'running' AND worker = %s
+            """,
+            (worker,),
+        )
+        count = cur.rowcount or 0
+        conn.commit()
+        return count
+
+
+def list_refresh_requests(limit: int = 10) -> list[dict[str, Any]]:
+    with get_conn() as conn:
+        cur = conn.execute(
+            "SELECT * FROM refresh_requests ORDER BY id DESC LIMIT %s",
+            (limit,),
+        )
+        return cur.fetchall()

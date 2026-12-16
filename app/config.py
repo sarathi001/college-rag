@@ -73,6 +73,22 @@ class Settings(BaseSettings):
     # and each site still gets only crawl_concurrency requests at a time.
     refresh_concurrency: int = 2
 
+    # Where POST /refresh does its work.
+    #   local: crawl inside this process (development, a single machine).
+    #   queue: only add a job to refresh_requests; a separate worker machine
+    #          runs it (`cli worker`). Use this on the public app server.
+    refresh_mode: str = "local"
+
+    # Worker safety limits (`cli worker --serve`), so a GPU machine can't run
+    # and bill forever.
+    # One college that takes longer than this is abandoned and marked failed.
+    worker_college_timeout_minutes: int = 90
+    # With nothing to do and nobody logged in for this long, power off.
+    worker_idle_minutes: int = 120
+    # Power off this long after boot, whatever is happening. Cancel on the
+    # machine with `sudo shutdown -c` if you need longer.
+    worker_max_hours: int = 12
+
     # Secret for admin endpoints (/refresh, /colleges/{id}/inspect), sent as
     # "Authorization: Bearer <token>". Empty disables those endpoints, so a
     # server that forgets to set it is closed rather than open.

@@ -305,8 +305,8 @@ browser keeps only a session id in `localStorage`.
 | `GET /` | Student-facing chat page |
 | `POST /chat` | Chat message, routed automatically (no college id) |
 | `POST /ask` | Direct question against a specific `college_id` |
-| `POST /refresh` | **The refresh button.** Re-crawl + re-index (admin token) |
-| `GET /refresh/status` | Progress and result of the last refresh |
+| `POST /refresh` | **The refresh button.** Re-crawl + re-index (admin token). With `REFRESH_MODE=queue` it only queues a job for the worker |
+| `GET /refresh/status` | Queued jobs, and the last refresh per college |
 | `GET /colleges` | Indexed colleges with page/chunk counts |
 | `GET /colleges/{id}/inspect` | Dry run: what auto-discovery found (admin token) |
 | `GET /health` | Liveness + active model config |
@@ -330,6 +330,8 @@ curl -X POST localhost:8000/refresh \
 }'
 ```
 
+Several at once: `"college_ids": ["a", "b"]`. Omit both for every college.
+
 `/refresh` and `/colleges/{id}/inspect` are admin endpoints: they need the
 `ADMIN_TOKEN` from `.env` as a bearer token, and are switched off entirely
 while it is unset. The CLI talks to the database directly and needs no token.
@@ -343,10 +345,22 @@ skipped entirely — no re-chunking, no re-embedding, no write. Only pages that
 actually changed cost anything. Pages that disappeared from the site are
 deleted, so stale facts can't be cited.
 
-Run it on a schedule (cron / a scheduled task) rather than only by hand:
+On one machine, run it directly (`cli refresh`), by hand or on a schedule:
 
 ```bash
 0 3 * * * cd /path/to/college-rag && .venv/bin/python -m app.cli refresh --all
+```
+
+**Separate worker (the AWS setup).** With `REFRESH_MODE=queue`, the app never
+crawls: `POST /refresh` and `cli queue` add a job to the `refresh_requests`
+table, and a worker machine runs it with `cli worker`. On AWS the worker is a
+GPU instance that is started by hand, runs the queue, and powers itself off
+(`app/worker.py`, [deploy/AWS.md](deploy/AWS.md)).
+
+```bash
+python -m app.cli queue --college pes bit   # queue a job
+python -m app.cli queue --list              # job status
+python -m app.cli worker                    # run queued jobs here, then exit
 ```
 
 ---
@@ -409,12 +423,12 @@ OpenAI-compatible gateway all drop in the same way.
 *and* the `vector(1024)` dimension in `sql/schema.sql`, then re-index with
 `--force`. Vectors from different models are not comparable.
 
-**AWS.** EC2 for the app plus RDS PostgreSQL for the data; step by step in
-[deploy/AWS.md](deploy/AWS.md).
+**AWS.** An EC2 app server, RDS PostgreSQL for the data, and a GPU worker
+that is switched on only to refresh; step by step in [deploy/AWS.md](deploy/AWS.md).
 
 **Scaling.** The HNSW index handles hundreds of thousands of chunks on a modest
-instance. Embedding is the CPU-heavy step; if refreshes get slow, run ingestion
-on a separate worker from the API.
+instance. Ingestion runs on a separate worker from the API (`REFRESH_MODE=queue`); for
+many colleges, run more workers against the same queue.
 
 ---
 
@@ -427,6 +441,7 @@ app/
   db.py                pool, schema bootstrap, upserts
   api.py               FastAPI: /ask, /refresh
   cli.py               command line
+  worker.py            runs queued refreshes on the worker machine; powers it off
   ingest/
     discovery.py       robots.txt + sitemap expansion -> page inventory
     relevance.py       topic vocabulary scoring (replaces URL patterns)

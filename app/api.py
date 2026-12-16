@@ -1,4 +1,4 @@
-"""FastAPI service: /ask for students, /refresh for the refresh button.
+"""FastAPI service: /chat and /ask for students, /refresh for the refresh button.
 
 Run:  uvicorn app.api:app --reload --port 8000
 Docs: http://localhost:8000/docs
@@ -101,7 +101,11 @@ class ChatRequest(BaseModel):
 
 class RefreshRequest(BaseModel):
     college_id: str | None = Field(
-        default=None, description="Omit to refresh every college."
+        default=None, description="One college. Omit both this and college_ids "
+                                  "to refresh every college."
+    )
+    college_ids: list[str] | None = Field(
+        default=None, description="Several colleges at once."
     )
     force: bool = Field(
         default=False,
@@ -220,39 +224,66 @@ def ask(req: AskRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-async def _run_refresh(college_id: str | None, force: bool) -> list[dict[str, Any]]:
+async def _run_refresh(college_ids: list[str] | None, force: bool) -> list[dict[str, Any]]:
     async with _refresh_lock:
-        if college_id:
-            return [(await refresh_college(college_id, force=force)).as_dict()]
-        return [r.as_dict() for r in await refresh_all(force=force)]
+        if college_ids and len(college_ids) == 1:
+            return [(await refresh_college(college_ids[0], force=force)).as_dict()]
+        return [r.as_dict() for r in await refresh_all(force=force, college_ids=college_ids)]
 
 
 @app.post("/refresh", dependencies=[Depends(require_admin)])
 async def refresh(req: RefreshRequest, background: BackgroundTasks) -> dict[str, Any]:
-    """The refresh button. Re-crawls and re-indexes; never retrains anything."""
-    if req.college_id and req.college_id not in load_colleges():
-        raise HTTPException(status_code=404, detail=f"Unknown college '{req.college_id}'")
+    """The refresh button. Re-crawls and re-indexes; never retrains anything.
+
+    With REFRESH_MODE=queue (the AWS app server) this only queues a job; the
+    worker machine runs it when started. With REFRESH_MODE=local it crawls in
+    this process.
+    """
+    configured = load_colleges()
+    requested = list(req.college_ids or []) + ([req.college_id] if req.college_id else [])
+    unknown = [c for c in requested if c not in configured]
+    if unknown:
+        raise HTTPException(status_code=404,
+                            detail=f"Unknown college(s): {', '.join(unknown)}")
+
+    if get_settings().refresh_mode == "queue":
+        job, created = db.enqueue_refresh(requested or list(configured),
+                                          force=req.force, requested_by="api")
+        return {
+            "status": "queued" if created else "already_queued",
+            "job_id": job["id"],
+            "college_ids": job["college_ids"],
+            "note": "Runs when the worker machine is started. "
+                    "Poll /refresh/status for progress.",
+        }
 
     if _refresh_lock.locked():
         raise HTTPException(status_code=409, detail="A refresh is already running.")
 
     if req.background:
-        background.add_task(_run_refresh, req.college_id, req.force)
+        background.add_task(_run_refresh, requested or None, req.force)
         return {
             "status": "started",
-            "college_id": req.college_id or "all",
+            "college_ids": requested or "all",
             "note": "Poll /refresh/status for progress.",
         }
 
-    results = await _run_refresh(req.college_id, req.force)
+    results = await _run_refresh(requested or None, req.force)
     return {"status": "finished", "results": results}
 
 
 @app.get("/refresh/status")
 def refresh_status(college_id: str | None = None) -> dict[str, Any]:
-    """Result of the most recent refresh, per college."""
+    """Recent queued jobs, and the most recent refresh run per college.
+
+    A college whose latest run has status "running" is being refreshed now;
+    with several colleges in one job, that is the job's progress.
+    """
     ids = [college_id] if college_id else list(load_colleges())
+    jobs = db.list_refresh_requests(limit=10)
     return {
-        "running": _refresh_lock.locked(),
+        "mode": get_settings().refresh_mode,
+        "running": _refresh_lock.locked() or any(j["status"] == "running" for j in jobs),
+        "jobs": jobs,
         "runs": {cid: db.latest_refresh(cid) for cid in ids},
     }

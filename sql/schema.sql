@@ -124,3 +124,28 @@ CREATE TABLE IF NOT EXISTS refresh_runs (
 
 CREATE INDEX IF NOT EXISTS refresh_runs_college_idx
     ON refresh_runs (college_id, started_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- refresh_requests: the refresh queue.
+--
+-- On AWS the crawl runs on a separate GPU worker, not on the app server. The
+-- app (POST /refresh, `cli queue`) only adds a row here; the worker picks up
+-- pending rows when it boots, runs them, records the outcome, and powers off.
+-- Per-college progress is in refresh_runs; this table tracks the job as a whole.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS refresh_requests (
+    id            BIGSERIAL PRIMARY KEY,
+    college_ids   TEXT[] NOT NULL,                  -- resolved at queue time
+    force         BOOLEAN NOT NULL DEFAULT false,
+    status        TEXT NOT NULL DEFAULT 'pending',  -- pending | running | done | failed
+    requested_by  TEXT,                             -- api | cli
+    requested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at    TIMESTAMPTZ,
+    finished_at   TIMESTAMPTZ,
+    worker        TEXT,                             -- hostname that ran it
+    results       JSONB,                            -- one entry per college
+    error         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS refresh_requests_status_idx
+    ON refresh_requests (status, id);

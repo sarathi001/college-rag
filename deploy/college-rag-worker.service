@@ -1,0 +1,31 @@
+# systemd unit for the College RAG refresh worker (the GPU machine).
+# deploy/setup.sh fills in __USER__ and __APP_DIR__ and installs this as
+# /etc/systemd/system/college-rag-worker.service.
+#
+# On boot it runs every queued refresh job, then powers the machine off
+# (which *stops* an EC2 instance; nothing is deleted). See app/worker.py for
+# the exact rules: it stays on while you are logged in over SSH.
+#
+#   sudo systemctl status college-rag-worker    is it running?
+#   journalctl -u college-rag-worker -f         live logs
+#   sudo systemctl stop college-rag-worker      pause it while you work by hand
+#   sudo shutdown -c                            cancel a scheduled power-off
+
+[Unit]
+Description=College RAG refresh worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/.venv/bin/python -m app.cli worker --serve --power-off
+# A crash (e.g. database unreachable at boot) restarts it; the power-off
+# deadline is counted from boot, so restarts can't keep the machine on forever.
+Restart=on-failure
+RestartSec=30
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

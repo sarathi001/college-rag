@@ -4,6 +4,9 @@
     python -m app.cli inspect --college <id>    # dry run: what would be crawled
     python -m app.cli refresh --college <id>    # crawl + index one college
     python -m app.cli refresh --all             # every college
+    python -m app.cli queue --college <id> ...  # queue a refresh for the worker
+    python -m app.cli queue --list              # recent queued jobs
+    python -m app.cli worker                    # run queued jobs, then exit
     python -m app.cli ask --college <id> "question"
     python -m app.cli status
     python -m app.cli eval --college <id>       # accuracy test, eval/<id>_questions.yaml
@@ -100,6 +103,51 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     return 0 if all(r.status == "success" for r in results) else 1
 
 
+def cmd_queue(args: argparse.Namespace) -> int:
+    """Queue a refresh for the worker machine, or list recent jobs."""
+    if args.list:
+        jobs = db.list_refresh_requests(limit=args.limit)
+        if not jobs:
+            print("No refresh jobs yet.")
+            return 0
+        for j in jobs:
+            when = j["requested_at"].strftime("%Y-%m-%d %H:%M")
+            print(f"#{j['id']:<5} {j['status']:<8} {when}  "
+                  f"{', '.join(j['college_ids'])}{'  (force)' if j['force'] else ''}")
+            if j["error"]:
+                print(f"       {j['error']}")
+        return 0
+
+    colleges = load_colleges()
+    if args.all:
+        ids = list(colleges)
+    elif args.college:
+        unknown = [c for c in args.college if c not in colleges]
+        if unknown:
+            print(f"Unknown college id(s): {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        ids = args.college
+    else:
+        print("Specify --college <id> ..., --all, or --list", file=sys.stderr)
+        return 2
+
+    job, created = db.enqueue_refresh(ids, force=args.force, requested_by="cli")
+    verb = "Queued" if created else "Already queued"
+    print(f"{verb}: job #{job['id']} for {', '.join(job['college_ids'])}.")
+    print("Start the worker machine to run it (EC2 console -> worker -> Start).")
+    return 0
+
+
+def cmd_worker(args: argparse.Namespace) -> int:
+    from app import worker
+
+    if args.serve:
+        return worker.serve(power_off=args.power_off)
+    ran = worker.run_pending()
+    print(f"Ran {ran} job(s). Queue is empty.")
+    return 0
+
+
 def cmd_ask(args: argparse.Namespace) -> int:
     result = answer_question(
         args.question,
@@ -175,6 +223,22 @@ def main() -> int:
     p_refresh.add_argument("--force", action="store_true",
                            help="re-embed unchanged pages too")
     p_refresh.set_defaults(func=cmd_refresh)
+
+    p_queue = sub.add_parser("queue", help="queue a refresh for the worker machine")
+    p_queue.add_argument("--college", nargs="+", help="college id(s)")
+    p_queue.add_argument("--all", action="store_true", help="every college")
+    p_queue.add_argument("--force", action="store_true",
+                         help="re-embed unchanged pages too")
+    p_queue.add_argument("--list", action="store_true", help="show recent jobs")
+    p_queue.add_argument("--limit", type=int, default=10)
+    p_queue.set_defaults(func=cmd_queue)
+
+    p_worker = sub.add_parser("worker", help="run queued refresh jobs")
+    p_worker.add_argument("--serve", action="store_true",
+                          help="keep running and wait for jobs (the AWS service)")
+    p_worker.add_argument("--power-off", action="store_true",
+                          help="with --serve: power the machine off when done or idle")
+    p_worker.set_defaults(func=cmd_worker)
 
     p_ask = sub.add_parser("ask", help="ask a question")
     p_ask.add_argument("question")
